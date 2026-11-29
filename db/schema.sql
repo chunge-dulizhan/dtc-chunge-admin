@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   revoked_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_member ON sessions(member_id);
+-- 单会话保障：同一会员只允许一条未撤销的 session
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_member_active ON sessions(member_id) WHERE revoked_at IS NULL;
 
 -- ------------------------------------------------------------
 -- 管理员
@@ -85,7 +87,7 @@ CREATE TABLE IF NOT EXISTS content_categories (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   name        TEXT    NOT NULL,
   slug        TEXT    NOT NULL UNIQUE,
-  type        TEXT    NOT NULL DEFAULT 'course',      -- course | resource | tool
+  type        TEXT    NOT NULL DEFAULT 'course',      -- course | resource | tool | topic
   description TEXT,
   sort_order  INTEGER NOT NULL DEFAULT 0,
   status      TEXT    NOT NULL DEFAULT 'active',      -- active | disabled
@@ -102,6 +104,7 @@ CREATE TABLE IF NOT EXISTS contents (
   category_id    INTEGER REFERENCES content_categories(id),
   content_type   TEXT    NOT NULL DEFAULT 'article',    -- article | chapter
   nav_category   TEXT,                                   -- guide|products|build|marketing
+  content_scope  TEXT    NOT NULL DEFAULT 'member_course', -- free_course | member_course | tool_guide
   content_format TEXT    NOT NULL DEFAULT 'markdown',   -- markdown | html
   excerpt        TEXT,
   body           TEXT    NOT NULL DEFAULT '',           -- Markdown 或过滤后的 HTML
@@ -109,6 +112,7 @@ CREATE TABLE IF NOT EXISTS contents (
   access_level   TEXT    NOT NULL DEFAULT 'member',     -- free | member
   status         TEXT    NOT NULL DEFAULT 'draft',      -- draft | published | archived
   sort_order     INTEGER NOT NULL DEFAULT 0,
+  lesson_no      INTEGER NOT NULL DEFAULT 0,            -- 课程序号：会员课程按 "01.N" 的 N，免费课程按标题前缀 "01｜"/"一、" 解析；0 表示无编号（排在最后）
   created_at     TEXT    NOT NULL,
   updated_at     TEXT    NOT NULL,
   published_at   TEXT
@@ -117,6 +121,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_contents_slug ON contents(slug);
 CREATE INDEX IF NOT EXISTS idx_contents_category ON contents(category_id);
 CREATE INDEX IF NOT EXISTS idx_contents_status ON contents(status);
 CREATE INDEX IF NOT EXISTS idx_contents_nav_category ON contents(nav_category);
+CREATE INDEX IF NOT EXISTS idx_contents_scope ON contents(content_scope);
 
 -- 章节课的章节内容（同页内切换）
 CREATE TABLE IF NOT EXISTS content_chapters (
@@ -129,27 +134,45 @@ CREATE TABLE IF NOT EXISTS content_chapters (
 );
 CREATE INDEX IF NOT EXISTS idx_content_chapters_content ON content_chapters(content_id, sort_order);
 
+-- 内容与分类的多对多关联（免费课程专题等；文章本体仍只有一条记录）
+CREATE TABLE IF NOT EXISTS content_category_links (
+  content_id  INTEGER NOT NULL REFERENCES contents(id) ON DELETE CASCADE,
+  category_id INTEGER NOT NULL REFERENCES content_categories(id) ON DELETE CASCADE,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT    NOT NULL,
+  PRIMARY KEY (content_id, category_id)
+);
+CREATE INDEX IF NOT EXISTS idx_category_links_category ON content_category_links(category_id, sort_order);
+
 -- ------------------------------------------------------------
 -- 附件 / 资料（文件本体在 R2 私有存储）
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS resources (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  title        TEXT    NOT NULL,
-  description  TEXT,
-  file_key     TEXT    NOT NULL,                      -- R2 object key
-  file_name    TEXT    NOT NULL,
-  file_type    TEXT,                                  -- pdf | xlsx | docx | image | zip
-  file_size    INTEGER,
-  category_id  INTEGER REFERENCES content_categories(id),
-  access_level TEXT    NOT NULL DEFAULT 'member',     -- free | member
-  status       TEXT    NOT NULL DEFAULT 'draft',      -- draft | published | archived
-  version      TEXT,
-  sort_order   INTEGER NOT NULL DEFAULT 0,
-  created_at   TEXT    NOT NULL,
-  updated_at   TEXT    NOT NULL
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT    NOT NULL,
+  slug          TEXT,                                  -- 详情页 URL 标识（唯一索引，NULL 不冲突）
+  description   TEXT,
+  excerpt       TEXT,                                  -- 内容摘要
+  body          TEXT,                                  -- 图文教程正文
+  resource_type TEXT    NOT NULL DEFAULT 'file',       -- article 图文教程 | file 文件资料
+  cover_image   TEXT,                                  -- 封面图片（/media/ 或 R2 地址）
+  tags          TEXT,                                  -- 标签（逗号分隔）
+  file_key      TEXT,                                  -- R2 object key（文件资料必填，图文教程为空）
+  file_name     TEXT,
+  file_type     TEXT,                                  -- pdf | xlsx | docx | image | zip
+  file_size     INTEGER,
+  category_id   INTEGER REFERENCES content_categories(id),
+  access_level  TEXT    NOT NULL DEFAULT 'member',     -- free | member（运营资料库固定 member）
+  status        TEXT    NOT NULL DEFAULT 'draft',      -- draft | published | archived
+  version       TEXT,
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT    NOT NULL,
+  updated_at    TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_resources_status ON resources(status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_resources_file_key ON resources(file_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_resources_slug ON resources(slug);
+CREATE INDEX IF NOT EXISTS idx_resources_category ON resources(category_id);
 
 -- ------------------------------------------------------------
 -- 网页工具
@@ -177,18 +200,38 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 -- ------------------------------------------------------------
--- 课程附件（文件本体在 R2 私有存储，每篇课程一个附件）
+-- 课程附件（文件本体在 R2 私有存储，每篇课程可多附件）
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS content_files (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id INTEGER NOT NULL UNIQUE REFERENCES contents(id),
+  content_id INTEGER NOT NULL REFERENCES contents(id) ON DELETE CASCADE,
   file_key   TEXT    NOT NULL,                      -- R2 object key
   file_name  TEXT    NOT NULL,
   file_type  TEXT,
   file_size  INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TEXT    NOT NULL,
   updated_at TEXT    NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_content_files_content_id ON content_files(content_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_content_files_file_key ON content_files(file_key);
+
+-- ------------------------------------------------------------
+-- 运营资料库附件（文件资料/图文教程均可多附件）
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS resource_files (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+  file_key    TEXT    NOT NULL,
+  file_name   TEXT    NOT NULL,
+  file_type   TEXT,
+  file_size   INTEGER,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT    NOT NULL,
+  updated_at  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_resource_files_resource_id ON resource_files(resource_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_resource_files_file_key ON resource_files(file_key);
 
 -- ------------------------------------------------------------
 -- 安全操作日志
@@ -223,6 +266,9 @@ CREATE TABLE IF NOT EXISTS cases (
   slug          TEXT    NOT NULL UNIQUE,
   cover_image   TEXT,                                  -- /media/ 开头的站内图片地址
   summary       TEXT,
+  student_background TEXT,                             -- 学员背景（选填，空则不展示）
+  project_direction  TEXT,                             -- 项目方向（选填，空则不展示）
+  main_features      TEXT,                             -- 主要特点（选填，空则不展示）
   body          TEXT    NOT NULL DEFAULT '',           -- Markdown 或过滤后的 HTML
   content_format TEXT   NOT NULL DEFAULT 'markdown',   -- markdown | html
   category      TEXT,
@@ -237,18 +283,7 @@ CREATE TABLE IF NOT EXISTS cases (
 CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
 
 -- ------------------------------------------------------------
--- 初始内容分类（10 个课程模块 + 资料分类）
+-- 内容分类
+-- 正式分类（五阶段 / 免费课程四分类 / 资料库六分类）由 db/migrate-*.mjs 迁移脚本创建。
+-- 历史通用分类（start/validate/... 与 sop/prompt）已下线，不再写入初始数据。
 -- ------------------------------------------------------------
-INSERT OR IGNORE INTO content_categories (name, slug, type, description, sort_order, created_at) VALUES
-  ('独立站创业入门', 'start', 'course', '从 0 认识独立站与变现逻辑', 1, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('市场与产品验证', 'validate', 'course', '选品、测品与需求验证', 2, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('产品定位与品牌', 'brand', 'course', '定位、视觉与信任体系', 3, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('Shopify 网站搭建', 'build', 'course', '建站、主题与转化优化', 4, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('数据追踪与分析', 'tracking', 'course', '像素、事件与数据看板', 5, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('Facebook / Instagram 广告', 'ads', 'course', '投放结构、素材与优化', 6, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('社媒内容营销', 'social', 'course', '自然流量内容与账号运营', 7, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('SEO 与自然流量', 'seo', 'course', '站内 SEO 与内容获客', 8, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('物流、支付与客服', 'ops', 'course', '履约、收款与售后', 9, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('复盘与持续增长', 'growth', 'course', '数据复盘与规模化', 10, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('实操 SOP 与模板', 'sop', 'resource', '可直接照着做的流程与表格', 20, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('提示词与 AI 工具包', 'prompt', 'resource', 'AI 实操提示词合集', 21, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
