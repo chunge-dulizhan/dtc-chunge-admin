@@ -4,13 +4,9 @@ const path = require("path");
 
 const files = [
   "build/index.html",
-  "build/shopify-day-one.html",
   "guide/index.html",
-  "guide/90-day-roadmap.html",
   "marketing/index.html",
-  "marketing/first-ad.html",
   "products/index.html",
-  "products/validation.html",
 ];
 
 // 主导航（无 small）
