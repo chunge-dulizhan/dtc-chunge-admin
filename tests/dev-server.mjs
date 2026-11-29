@@ -15,7 +15,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
 const publicDir = join(root, "public");
-const dbFile = join(process.env.TEMP || ".", "chunge-dev.sqlite");
+// 支持通过 DB_FILE 指定独立数据库文件（本地镜像验收环境使用，默认仍是临时目录下的演示库）
+const dbFile = process.env.DB_FILE || join(process.env.TEMP || ".", "chunge-dev.sqlite");
 const port = Number(process.env.PORT || 8788);
 
 const db = new DatabaseSync(dbFile);
@@ -25,10 +26,60 @@ db.exec(readFileSync(join(root, "db", "schema.sql"), "utf8"));
 const seedFile = join(root, "db", "seed.sql");
 if (existsSync(seedFile)) db.exec(readFileSync(seedFile, "utf8"));
 
+// 阶段二迁移脚本（课程分类六 + 导航栏目五 + 9 门课程迁移；幂等）
+const { runMigration } = await import(pathToFileURL(join(root, "db", "migrate-stage2-v1.mjs")).href);
+const migrationResult = runMigration(db);
+if (!migrationResult.ok) {
+  console.error("[dev-server] 迁移脚本执行失败:", migrationResult.errors);
+  process.exit(1);
+}
+
+// 阶段二迁移脚本（首页免费课程板块：content_scope + 四个固定分类；幂等）
+const { runMigration: runFreeCourseMigration } = await import(
+  pathToFileURL(join(root, "db", "migrate-stage2-free-courses.mjs")).href
+);
+const freeCourseMigration = runFreeCourseMigration(db);
+if (!freeCourseMigration.ok) {
+  console.error("[dev-server] 首页免费课程迁移失败:", freeCourseMigration.errors);
+  process.exit(1);
+}
+
+// 阶段三迁移脚本（图文实战课程五阶段固定分类补齐；幂等，不改动课程数据）
+const { runMigration: runMemberStageMigration } = await import(
+  pathToFileURL(join(root, "db", "migrate-stage3-member-courses.mjs")).href
+);
+const memberStageMigration = runMemberStageMigration(db);
+if (!memberStageMigration.ok) {
+  console.error("[dev-server] 图文实战课程五阶段迁移失败:", memberStageMigration.errors);
+  process.exit(1);
+}
+
+// 阶段四迁移脚本（运营资料库：resources 表结构扩展 + 六个固定分类；幂等，不改动资料数据）
+const { runMigration: runResourceLibraryMigration } = await import(
+  pathToFileURL(join(root, "db", "migrate-stage4-resources.mjs")).href
+);
+const resourceLibraryMigration = runResourceLibraryMigration(db);
+if (!resourceLibraryMigration.ok) {
+  console.error("[dev-server] 运营资料库迁移失败:", resourceLibraryMigration.errors);
+  process.exit(1);
+}
+
+// V2.2 补充优化迁移：多附件支持（content_files 去 UNIQUE + 新增 resource_files；幂等）
+const { runMigration: runMultiAttachMigration } = await import(
+  pathToFileURL(join(root, "db", "migrate-v22-multiattachments.mjs")).href
+);
+const multiAttachMigration = runMultiAttachMigration(db);
+if (!multiAttachMigration.ok) {
+  console.error("[dev-server] V2.2 多附件迁移失败:", multiAttachMigration.errors);
+  process.exit(1);
+}
+
 function makeD1(handle) {
   return {
     prepare(sql) {
       const attach = (args) => ({
+        sql,
+        args,
         bind: (...more) => attach(more),
         first: async () => {
           const row = handle.prepare(sql).get(...args);
@@ -41,6 +92,21 @@ function makeD1(handle) {
         },
       });
       return attach([]);
+    },
+    // 模拟 D1 batch：同一事务内执行，任一语句失败则整体回滚
+    async batch(statements) {
+      handle.exec("BEGIN");
+      try {
+        const out = statements.map((s) => {
+          const r = handle.prepare(s.sql).run(...s.args);
+          return { success: true, meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } };
+        });
+        handle.exec("COMMIT");
+        return out;
+      } catch (err) {
+        handle.exec("ROLLBACK");
+        throw err;
+      }
     },
   };
 }
@@ -91,6 +157,27 @@ const mockR2 = {
     if (!existsSync(filePath)) return null;
     const buf = readFileSync(filePath);
     return { body: new Response(buf).body, size: buf.length };
+  },
+  async head(key) {
+    const filePath = join(r2Dir, key);
+    if (!existsSync(filePath)) return null;
+    return { key, size: statSync(filePath).size };
+  },
+  async delete(key) {
+    const filePath = join(r2Dir, key);
+    if (existsSync(filePath)) {
+      try { require("node:fs").unlinkSync(filePath); } catch {}
+      // 空目录清理
+      const dir = dirname(filePath);
+      while (dir.startsWith(r2Dir)) {
+        try {
+          const entries = require("node:fs").readdirSync(dir);
+          if (entries.length === 0) require("node:fs").rmdirSync(dir); else break;
+        } catch { break; }
+        break; // 一次只清一层，避免路径误删
+      }
+    }
+    return { key };
   },
 };
 
