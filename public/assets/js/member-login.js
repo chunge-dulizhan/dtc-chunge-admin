@@ -29,6 +29,17 @@
     return "/member/app/";
   }
 
+  function kickedAlert() {
+    var reason = new URLSearchParams(location.search).get("reason");
+    if (reason === "kicked") {
+      showAlert("你的账号已在其他设备登录，请重新登录。");
+    } else if (reason === "blocked") {
+      showAlert("账号状态异常，请联系管理员。");
+    } else if (reason === "expired") {
+      showAlert("登录已过期，请重新输入访问码。");
+    }
+  }
+
   function showForm() {
     form.hidden = false;
     if (helper) helper.hidden = false;
@@ -132,4 +143,7 @@
         });
     });
   }
+
+  // 页面加载时检查是否被踢下线跳转过来的
+  kickedAlert();
 })();

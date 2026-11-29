@@ -1,4 +1,4 @@
-/* ================================================================
+﻿/* ================================================================
    独立站春哥 · 会员中心样式
    仅用于 /member/app/ 与 /library/ 的服务端渲染页面
    依赖 style.css 中的设计令牌与 .prose / .btn
@@ -33,11 +33,6 @@ body.member-page {
   padding: 0 6px;
 }
 
-.m-side .brand-mark {
-  background: var(--orange);
-  color: #fff;
-}
-
 .m-side .brand-name {
   color: var(--on-dark);
 }
@@ -55,7 +50,7 @@ body.member-page {
   font-size: 10.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: #ff9a74;
+  color: #ffffff;
 }
 
 .m-side-badge::before {
@@ -98,18 +93,18 @@ body.member-page {
 }
 
 .m-nav a:hover {
-  background: rgba(245, 242, 234, 0.06);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--on-dark);
 }
 
 .m-nav a.is-active {
-  background: rgba(245, 242, 234, 0.1);
+  background: rgba(255, 255, 255, 0.1);
   border-left-color: var(--orange);
   color: #fff;
 }
 
 .m-nav a.is-active small {
-  color: #ff9a74;
+  color: #ffffff;
 }
 
 .m-side-foot {
@@ -135,7 +130,7 @@ body.member-page {
   height: 38px;
   flex: none;
   border-radius: 50%;
-  background: rgba(245, 242, 234, 0.1);
+  background: rgba(255, 255, 255, 0.1);
   border: 1px solid var(--line-dark);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -170,8 +165,8 @@ body.member-page {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #5ac394;
-  box-shadow: 0 0 0 3px rgba(90, 195, 148, 0.16);
+  background: #444444;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.16);
 }
 
 .m-side-actions {
@@ -194,8 +189,8 @@ body.member-page {
 }
 
 .m-linkbtn:hover {
-  color: #ff9a74;
-  border-bottom-color: #ff9a74;
+  color: #ffffff;
+  border-bottom-color: #ffffff;
 }
 
 .m-side-contact {
@@ -271,6 +266,23 @@ body.member-page {
   margin-inline: auto;
 }
 
+/* 首页免费课程详情：页面容器更宽，正文仍有舒适的阅读宽度 */
+.m-container-wide {
+  width: min(100% - 64px, 1180px);
+}
+
+.library-detail > div {
+  max-width: 900px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.library-detail .m-article-body img,
+.library-detail .m-cover img {
+  max-width: 100%;
+  height: auto;
+}
+
 .m-page {
   padding: 44px 0 96px;
 }
@@ -294,7 +306,7 @@ body.member-page {
   width: 380px;
   height: 380px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(226, 84, 45, 0.4), transparent 68%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 68%);
   pointer-events: none;
 }
 
@@ -302,7 +314,7 @@ body.member-page {
   content: "";
   position: absolute;
   inset: 0;
-  background-image: linear-gradient(rgba(245, 242, 234, 0.05) 1px, transparent 1px);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
   background-size: 100% 34px;
   opacity: 0.5;
   pointer-events: none;
@@ -321,7 +333,7 @@ body.member-page {
   font-size: 10.5px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: #ff9a74;
+  color: #ffffff;
 }
 
 .m-eyebrow::before {
@@ -372,9 +384,9 @@ body.member-page {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 20px;
-  background: rgba(90, 195, 148, 0.14);
-  border: 1px solid rgba(90, 195, 148, 0.3);
-  color: #9fe3c2;
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  color: #aaaaaa;
   font-size: 11.5px;
 }
 
@@ -500,7 +512,7 @@ body.member-page {
   gap: 12px;
   padding: 20px 24px;
   border-bottom: 1px solid var(--line);
-  background: #fbf8f1;
+  background: #f5f5f5;
 }
 
 .m-panel-head h2,
@@ -532,7 +544,7 @@ body.member-page {
 }
 
 .m-row:hover {
-  background: #fdfbf6;
+  background: #fafafa;
 }
 
 .m-row-num {
@@ -612,13 +624,13 @@ body.member-page {
 }
 
 .m-tag.soon {
-  background: #ece7db;
-  color: #6e6a60;
+  background: #e5e5e5;
+  color: #555555;
 }
 
 .m-tag.new {
-  background: #fff2cc;
-  color: #8a6100;
+  background: #fafafa;
+  color: #333333;
 }
 
 /* ---------- 9. 页面标题 ---------- */
@@ -667,7 +679,7 @@ body.member-page {
   margin-bottom: 28px;
   border: 1px dashed var(--line-strong);
   border-radius: 12px;
-  background: #fbf8f1;
+  background: #f5f5f5;
   font-size: 12.5px;
   line-height: 1.75;
   color: var(--muted);
@@ -709,7 +721,7 @@ body.member-page {
   align-items: center;
   gap: 16px;
   padding: 18px 24px;
-  background: #fbf8f1;
+  background: #f5f5f5;
   border-bottom: 1px solid var(--line);
 }
 
@@ -758,6 +770,12 @@ body.member-page {
   grid-template-columns: minmax(0, 1fr) 258px;
   gap: 46px;
   align-items: start;
+}
+
+/* 课程详情页：取消右侧栏，正文单栏展示并充分利用页面宽度 */
+.m-article-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
 }
 
 .m-article-head {
@@ -816,6 +834,28 @@ body.member-page {
 
 /* 章节切换：滚动定位到正文面板时避开固定页头 */
 .chapter-panel {
+  scroll-margin-top: calc(var(--header-h, 64px) + 20px);
+}
+
+/* 课程章节：同一篇文章内的分区，按顺序连续展示 */
+.chapter-section {
+  margin-top: 44px;
+  padding-top: 30px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: calc(var(--header-h, 64px) + 20px);
+}
+
+.chapter-section:first-of-type {
+  margin-top: 26px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.chapter-section .chapter-title {
+  margin: 0 0 16px;
+  font-size: 23px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
   scroll-margin-top: calc(var(--header-h, 64px) + 20px);
 }
 .m-cover {
@@ -897,7 +937,7 @@ body.member-page {
 }
 
 .m-chapters a:hover {
-  background: #fbf8f1;
+  background: #f5f5f5;
   color: var(--orange-deep);
 }
 
@@ -1055,7 +1095,7 @@ body.member-page {
   width: 46px;
   height: 52px;
   border-radius: 8px;
-  background: #fbf8f1;
+  background: #f5f5f5;
   border: 1px solid var(--line);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1097,6 +1137,59 @@ body.member-page {
 
 .m-res .btn {
   flex: none;
+}
+
+.m-res-cover {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+}
+
+.m-res-main h3 a {
+  color: var(--ink);
+}
+
+.m-res-main h3 a:hover {
+  color: var(--orange-deep);
+}
+
+.m-res-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+}
+
+.m-res-filter input,
+.m-res-filter select {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--white);
+  color: var(--ink);
+}
+
+.m-res-filter input[type="search"] {
+  flex: 1 1 200px;
+}
+
+.m-res-filter input[name="tag"] {
+  width: 120px;
+}
+
+.m-res-filter-note {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--muted-2);
 }
 
 /* ---------- 15. 更新内容 ---------- */
@@ -1212,7 +1305,7 @@ body.member-page {
   margin-top: 18px;
   padding: 12px 16px;
   border-radius: 10px;
-  background: #fbf8f1;
+  background: #f5f5f5;
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--muted);
@@ -1220,37 +1313,65 @@ body.member-page {
 
 /* ---------- 17. 富文本补充 ---------- */
 .prose table {
-  width: 100%;
+  /* 全端统一 fixed：colgroup 的 width（HTML 属性或 inline style 百分比）严格生效，
+     表格永远不超出容器宽度（min-width:0 覆盖全局 table 的 520px 最小宽度） */
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
   margin: 6px 0;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 13.5px;
   line-height: 1.7;
 }
 
+/* 嵌套在单元格里的表格：撑满单元格宽度，避免右侧溢出 */
+.prose table table {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
 .prose th,
 .prose td {
+  width: auto;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
+  border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .prose th {
-  background: #fbf8f1;
-  font-weight: 600;
+  background: transparent;
+  font-weight: normal;
   color: var(--ink);
-  white-space: nowrap;
+  white-space: normal;
 }
 
-.prose tr:last-child td {
-  border-bottom: 0;
+/* 保存后 sanitizeHtml 会剥掉 col 的内联 width；这里给 col 默认宽度，
+   table-layout: fixed 下浏览器会把没有显式宽度的 col 均分，自然 50/50 或 33/33/33 */
+.prose colgroup > col {
+  width: auto;
+}
+
+/* PC 端单元格里的图片：max-width: 100% 让图片适配列宽，
+   避免大图片在 PC 宽屏时撑破列布局（保持整体整齐）。
+   手机端 @media 覆盖成 max-width: none，让图片保持原始清晰度，
+   由 table 的 overflow-x:auto 负责滚动。 */
+.prose td img,
+.prose th img {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .prose pre {
   padding: 18px 20px;
   border-radius: 12px;
-  background: #111820;
-  color: #e9e4d8;
+  background: #111111;
+  color: #eeeeee;
   font-size: 12.5px;
   line-height: 1.7;
   overflow-x: auto;
@@ -1268,6 +1389,35 @@ body.member-page {
   background: rgba(14, 19, 24, 0.07);
   font-family: var(--font-mono);
   font-size: 0.9em;
+}
+
+/* 手机端表格：保持 fixed 等分布局（colgroup 百分比生效），
+   单元格里的图片必须缩放到列宽内，绝不能按原图尺寸撑开列。
+   之前这里用 table-layout:auto + img max-width:none，
+   导致图片列按原图宽度抢占空间、文字列被压成一个字宽——这是错误的，已回退。 */
+@media (max-width: 640px) {
+  .prose table {
+    table-layout: fixed;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* 手机端列窄，缩小内边距，把空间留给内容 */
+  .prose th,
+  .prose td {
+    padding: 8px 9px;
+    font-size: 13px;
+  }
+
+  /* 图片严格限制在单元格宽度内 */
+  .prose td img,
+  .prose th img {
+    max-width: 100% !important;
+    width: auto !important;
+    height: auto !important;
+    display: block;
+  }
 }
 
 .prose img {
@@ -1290,6 +1440,10 @@ body.member-page {
 @media (max-width: 1180px) {
   .m-container {
     width: min(100% - 48px, 1040px);
+  }
+
+  .m-container-wide {
+    width: min(100% - 48px, 1180px);
   }
 
   .m-cards {
@@ -1361,6 +1515,10 @@ body.member-page {
 
   .m-container {
     width: min(100% - 36px, 1040px);
+  }
+
+  .m-container-wide {
+    width: min(100% - 36px, 1180px);
   }
 
   .m-hero {
@@ -1438,5 +1596,1133 @@ body.member-page {
 
   .m-hero h1 {
     font-size: 1.6rem;
+  }
+}
+
+/* ---------- 19. 会员学习首页（第四阶段子任务 3） ---------- */
+#start-here,
+#roadmap,
+#recommended,
+#tools,
+#resources,
+#updates,
+.m-stage {
+  scroll-margin-top: 88px;
+}
+
+.m-guide {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.m-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.m-guide-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: 0 10px 24px rgba(14, 19, 24, 0.06);
+}
+
+.m-guide-kicker {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-dark);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.m-guide-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.m-guide-desc {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-guide-foot {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--orange-deep);
+}
+
+.m-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.m-stage {
+  padding: 24px 24px 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--white);
+}
+
+.m-stage-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.m-stage-num {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-dark);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+.m-stage-title {
+  min-width: 0;
+}
+
+.m-stage-title h3 {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.m-stage-no {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.m-stage-goal {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-stage-goal b {
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.m-stage-desc {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.m-stage-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.m-stage-col {
+  min-width: 0;
+}
+
+.m-stage-col h4 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.m-stage-col h4 + h4 {
+  margin-top: 16px;
+}
+
+.m-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 10px;
+}
+
+.m-stage-list li {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.m-stage-list a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.m-stage-list a:hover {
+  color: var(--orange-deep);
+  border-color: var(--line-strong);
+}
+
+.m-stage-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.m-stage-empty {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.m-stage-outcome {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.m-stage-deliver {
+  margin-top: 8px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.m-stage-sop {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.m-stage-sop > h4 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.m-sop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.m-sop-block {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(14, 19, 24, 0.02);
+}
+
+.m-sop-block h5 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.m-sop-block ul {
+  margin-top: 8px;
+  padding-left: 16px;
+  list-style: disc;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+.m-courses {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.m-course-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.m-course-group-title span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--on-dark);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.m-course-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.m-course-card {
+  display: flex;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease);
+}
+
+.m-course-card:hover {
+  border-color: var(--line-strong);
+}
+
+.m-course-cover {
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.m-course-cover-ph {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(140deg, #111111, #222222);
+  color: #eeeeee;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.m-course-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.m-course-stage {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.m-course-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.m-course-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.m-course-cta {
+  margin-top: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--orange-deep);
+}
+
+.m-tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease);
+}
+
+.m-tool-card:hover {
+  border-color: var(--line-strong);
+}
+
+.m-tool-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.m-tool-desc {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.m-chip {
+  display: inline-flex;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(14, 19, 24, 0.03);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.m-resource-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 26px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 18px;
+  background: var(--white);
+}
+
+.m-resource-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+}
+
+.m-resource-card h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.m-resource-card p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-resource-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m-resource-chips a.m-chip {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.m-resource-chips a.m-chip:hover {
+  border-color: var(--orange-deep);
+  color: var(--orange-deep);
+}
+
+.m-resource-chips a.m-chip b {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted-2);
+}
+
+.m-resource-card .btn {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.m-coach b {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.m-coach p {
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+@media (max-width: 1180px) {
+  .m-guide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .m-stage-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-course-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .m-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-stage {
+    padding: 20px 16px;
+  }
+
+  .m-stage-num {
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .m-course-cover {
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
+  }
+
+  .m-sop-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-resource-card {
+    padding: 22px 18px;
+  }
+}
+
+/* 20. 课程详情与资源中心（第四阶段子任务4） */
+.m-detail-block {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.m-detail-block > h2 {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  margin-bottom: 8px;
+}
+
+.m-detail-note {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.m-check-list {
+  display: grid;
+  gap: 8px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.m-check-list li {
+  position: relative;
+  padding-left: 24px;
+  font-size: 13.5px;
+  line-height: 1.85;
+}
+
+.m-check-list li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.m-task-list {
+  display: grid;
+  gap: 12px;
+}
+
+.m-task {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper, #fff);
+}
+
+.m-task-num {
+  flex: 0 0 26px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.m-task b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.m-task p {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+.m-attach-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.m-related-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.m-related-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--ink);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.m-related-card:hover {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.m-related-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
+  text-transform: uppercase;
+}
+
+.m-related-desc {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-related-card i {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.m-res-group {
+  margin-top: 30px;
+}
+
+.m-res-group-head h2 {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.m-res-group-head p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.m-res-group .m-res-list {
+  margin-top: 14px;
+}
+
+.m-res-empty {
+  margin-top: 12px;
+  padding: 18px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--soft, #f0f0f0);
+}
+
+.m-res-state {
+  align-self: center;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+.m-course-files {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.m-course-file {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.m-course-file b {
+  display: block;
+  font-size: 13.5px;
+  margin-bottom: 6px;
+}
+
+.m-course-file > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+}
+
+.m-course-file a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.m-aside-note {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .m-related-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .m-detail-block {
+    margin-top: 22px;
+    padding-top: 18px;
+  }
+
+  .m-task {
+    padding: 12px 14px;
+  }
+}
+
+/* ---------- 21. 全部课程：五阶段分组 ---------- */
+.m-stage-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m-stage-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.4;
+  transition: border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.m-stage-nav a span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+.m-stage-nav a:hover {
+  border-color: var(--line-strong);
+  color: var(--orange-deep);
+}
+
+.m-cat-stage {
+  scroll-margin-top: 86px;
+}
+
+.m-cat-body {
+  padding: 20px 24px;
+}
+
+.m-cat-body > .m-empty-row {
+  padding: 6px 0;
+}
+
+@media (max-width: 640px) {
+  .m-stage-nav {
+    gap: 6px;
+  }
+
+  .m-stage-nav a {
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+
+  .m-cat-body {
+    padding: 16px 18px;
+  }
+
+  .m-cat-stage {
+    scroll-margin-top: 74px;
+  }
+}
+
+/* ---------- 20. 课程展示逻辑修复（首页阶段卡 / 阶段课程列表 / 详情导航） ---------- */
+.m-stage-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.m-stage-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: 0 10px 24px rgba(14, 19, 24, 0.06);
+}
+
+.m-stage-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-stage-body h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.m-stage-count {
+  display: inline-block;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.m-stage-count b {
+  color: var(--orange-deep);
+}
+
+.m-stage-go {
+  flex: none;
+  color: var(--muted-2);
+  text-decoration: none;
+}
+
+.m-stage-go:hover {
+  color: var(--orange-deep);
+}
+
+.m-stage-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.m-stage-name:hover {
+  color: var(--orange-deep);
+}
+
+.m-stage-courses {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.m-stage-courses li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.m-stage-courses a {
+  color: var(--ink);
+  text-decoration: none;
+  /* 单行截断：避免长标题挤压右侧日期；桌面/手机都生效 */
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m-stage-courses a:hover {
+  color: var(--orange-deep);
+}
+
+.m-stage-course-date {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+.m-stage-count a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.m-section-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.m-section-count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.m-section-count b {
+  color: var(--orange-deep);
+}
+
+.m-res-course {
+  color: inherit;
+  text-decoration: none;
+}
+
+.m-res-course:hover {
+  border-color: var(--line-strong);
+}
+
+.m-res-go {
+  flex: none;
+  align-self: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--orange-deep);
+}
+
+.m-course-count {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.m-course-count b {
+  color: var(--ink);
+}
+
+.m-stage-nav a.is-active {
+  border-color: var(--ink);
+  color: var(--orange-deep);
+}
+
+.m-stage-nav a em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.m-course-search {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 4px;
+}
+
+.m-course-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  font: inherit;
+  font-size: 13px;
+}
+
+.m-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.m-pager-info {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.btn.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.m-course-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.m-course-nav-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+  color: inherit;
+  text-decoration: none;
+}
+
+.m-course-nav-item span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+.m-course-nav-item b {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.m-course-nav-item:hover {
+  border-color: var(--line-strong);
+}
+
+.m-course-nav-item.is-next {
+  text-align: right;
+}
+
+.m-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.m-update-group {
+  display: flex;
+  gap: 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.m-update-group:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.m-update-date {
+  flex: 0 0 74px;
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.m-update-rows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.m-detail-empty {
+  margin-top: 26px;
+}
+
+.m-course-back {
+  margin-top: 22px;
+}
+
+@media (max-width: 720px) {
+  .m-stage-card {
+    gap: 12px;
+    padding: 18px 18px 16px;
+  }
+
+  .m-course-search {
+    flex-wrap: wrap;
+  }
+
+  .m-course-nav {
+    grid-template-columns: 1fr;
+  }
+
+  .m-update-group {
+    gap: 12px;
+  }
+
+  .m-update-date {
+    flex-basis: 62px;
   }
 }

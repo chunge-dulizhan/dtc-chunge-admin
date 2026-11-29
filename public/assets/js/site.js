@@ -196,6 +196,20 @@
     });
   }
 
+  /* ---------- 首页微信二维码：地址失效时隐藏整块，避免破图 ---------- */
+  var qrSlot = document.querySelector("[data-wechat-qr]");
+
+  if (qrSlot) {
+    var qrImg = qrSlot.querySelector("img");
+    if (qrImg) {
+      var hideQr = function () {
+        qrSlot.hidden = true;
+      };
+      qrImg.addEventListener("error", hideQr);
+      if (qrImg.complete && qrImg.naturalWidth === 0) hideQr();
+    }
+  }
+
   /* ---------- 首页学员案例（与后台案例管理同一套数据） ---------- */
   var caseGrid = document.getElementById("home-case-grid");
   var caseSection = document.getElementById("home-cases-section");
@@ -218,11 +232,28 @@
             var cover = item.cover_image
               ? '<img src="' + escCase(item.cover_image) + '" alt="' + escCase(item.title) + '" loading="lazy">'
               : "";
+            var facts = [
+              ["学员背景", item.student_background],
+              ["项目方向", item.project_direction],
+              ["主要特点", item.main_features],
+            ].filter(function (pair) {
+              return String(pair[1] === null || pair[1] === undefined ? "" : pair[1]).trim();
+            });
+            var factsHtml = facts.length
+              ? '<dl class="case-facts">' +
+                facts
+                  .map(function (pair) {
+                    return "<div><dt>" + pair[0] + "</dt><dd>" + escCase(pair[1]) + "</dd></div>";
+                  })
+                  .join("") +
+                "</dl>"
+              : "";
             return (
               '<a class="case-card" href="/cases/' + escCase(item.slug) + '/">' +
               '<div class="case-top">' + cover + "</div>" +
               '<span class="case-niche">' + escCase(item.category || "学员案例") + "</span>" +
               "<h3>" + escCase(item.title) + "</h3>" +
+              factsHtml +
               (item.summary ? '<p class="case-quote">' + escCase(item.summary) + "</p>" : "") +
               '<span class="case-card-go">查看案例 →</span>' +
               "</a>"
