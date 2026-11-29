@@ -7,3 +7,12 @@ node_modules/
 backup-*.sql
 .DS_Store
 .trae/
+
+# 本地工作临时目录与临时脚本（不进仓库）
+.local/
+docs/screenshots/
+tests/check-*.mjs
+tests/diagnose-*.mjs
+tests/mirror-production.mjs
+tests/excel-paste-sample.html
+tests/_tmp-*
