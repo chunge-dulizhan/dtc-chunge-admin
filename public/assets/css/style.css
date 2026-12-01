@@ -205,6 +205,29 @@ p {
   color: var(--on-dark-soft);
 }
 
+/* ---------- 独立站 0-1 实战规划独立页（/roadmap/）  ----------
+   首页 #roadmap 板块的 section-head 是左右分栏（kicker 左、desc 右）；
+   但独立页希望整组靠左垂直堆叠（kicker → 标题 → 描述），视觉上更像一个完整页面的开头。 */
+.roadmap-page-section .section-head--stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0;
+  margin-bottom: 40px;
+}
+
+.roadmap-page-section .section-head--stack .section-title {
+  margin-top: 18px;
+}
+
+.roadmap-page-section .section-head--stack .section-desc--wide {
+  max-width: 720px;
+  margin-top: 18px;
+  font-size: 16px;
+  line-height: 1.9;
+}
+
 .more-link {
   display: inline-flex;
   align-items: center;

@@ -2796,12 +2796,12 @@ let memberCookie = "";
   const homeHtml = (await call("/")).text;
   const navBlock = homeHtml.match(/<nav class="nav" aria-label="主导航">[\s\S]*?<\/nav>/)[0];
   const navHrefs = [...navBlock.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(navHrefs, ["/", "/courses/", "/#roadmap", "/about/", "/coaching/", "/cases/"], "导航栏目顺序不得改变");
-  for (const label of ["首页", "免费课程", "成长路线", "关于春哥", "一对一带教", "学员案例"]) {
+  assert.deepEqual(navHrefs, ["/", "/courses/", "/roadmap/", "/about/", "/coaching/", "/cases/"], "导航栏目顺序不得改变");
+  for (const label of ["首页", "免费课程", "独立站 0-1 实战规划", "关于春哥", "一对一带教", "学员案例"]) {
     assert.ok(navBlock.includes(label), `导航必须包含栏目：${label}`);
   }
   assert.equal(count(navBlock, /aria-current="page"/g), 1, "首页必须恰好一个激活项");
-  assert.ok(homeHtml.includes('id="roadmap"'), "首页必须存在成长路线锚点 #roadmap");
+  assert.ok(homeHtml.includes('id="roadmap"'), "首页必须存在成长路线锚点 #roadmap（首页板块仍保留，导航改为独立页）");
   assert.ok(navBlock.includes('href="/member/"') === false, "登录入口不属于主导航栏目");
   assert.ok(homeHtml.includes('<a class="btn btn-dark btn-sm header-cta" href="/member/">'), "页头登录入口必须保留");
 
@@ -2809,6 +2809,7 @@ let memberCookie = "";
     "/": "/",
     "/courses/": "/courses/",
     "/library/st3-free-a/": "/courses/",
+    "/roadmap/": "/roadmap/",
     "/cases/": "/cases/",
     "/cases/st3-case/": "/cases/",
     "/about/": "/about/",
@@ -2819,9 +2820,12 @@ let memberCookie = "";
     const hits = [...r.text.matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((m) => m[1]);
     assert.deepEqual(hits, [href], `${p} 的激活导航项必须是 ${href}，且只能有一个`);
   }
-  const removedArticleHtml = (await call("/guide/90-day-roadmap.html")).text;
-  assert.ok(!removedArticleHtml.includes('aria-current="page"'), "已删除的静态文章不得残留导航激活状态");
-  pass("页头导航顺序、链接、/#roadmap 锚点与当前页激活状态正确");
+  // 独立站 0-1 实战规划独立页必须可访问、内容完整
+  const roadmapPage = await call("/roadmap/");
+  assert.equal(roadmapPage.res.status, 200, "/roadmap/ 必须返回 200");
+  assert.ok(roadmapPage.text.includes("独立站 0-1 实战规划"), "/roadmap/ 必须包含页面标题");
+  assert.ok(roadmapPage.text.includes('class="roadmap-stage'), "/roadmap/ 必须渲染五阶段路线卡片");
+  pass("页头导航顺序、链接、/roadmap/ 独立页与当前页激活状态正确");
 
   /* 37.4 页脚：内容一致、链接可达、真实微信号、无假二维码 */
   const footerBlock = homeHtml.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)[0];
@@ -4175,7 +4179,7 @@ let memberCookie = "";
   );
   assert.match(
     after.text,
-    /<a href="#roadmap" data-copy="public.home.hero.cta.roadmap">了解成长路线<\/a>/,
+    /<a href="\/roadmap\/" data-copy="public.home.hero.cta.roadmap">了解成长路线<\/a>/,
     "首屏成长路线入口链接必须保持"
   );
   assert.match(after.text, /<a class="btn btn-ghost btn-sm" href="\/about\/"[^>]*>更多关于春哥<\/a>/, "关于春哥按钮链接必须保持");
