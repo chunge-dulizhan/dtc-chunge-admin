@@ -52,7 +52,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261129a";
+const ASSET_V = "20261130g";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";
@@ -643,6 +643,23 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * 将用户输入的 slug 标准化为「小写字母、数字、短横线」格式：
+ * 1. 转小写
+ * 2. 空格、下划线、点、中文逗号等一律替换为短横线
+ * 3. 连续短横线合并为一个
+ * 4. 去掉首尾短横线
+ * 例："Budget List" → "budget-list"，"Hello_World!" → "hello-world"
+ */
+function normalizeSlugInput(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_./\\,，、:：;；!！?？'"\(\)\[\]{}\u3000]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 /**
@@ -2055,7 +2072,7 @@ function memberShell({ title, active, member, body }) {
             <div class="m-identity-code">${escapeHtml(member.member_code)}</div>
           </div>
         </div>
-        <span class="m-status"><i aria-hidden="true"></i>${statusText} · <span data-copy="member.side.status.vip">VIP会员</span></span>
+        <span class="m-status"><i aria-hidden="true"></i>${statusText} · <span class="m-vip-badge" data-copy="member.side.status.vip">VIP会员</span></span>
         <div class="m-side-actions">
           <button class="m-linkbtn" type="button" data-logout data-copy="member.side.logout">退出登录</button>
           <a class="m-linkbtn" href="/" data-copy="member.nav.back">返回公开站</a>
@@ -2147,7 +2164,7 @@ function publicShell({ title, description, body, bare = false, path = "", wide =
     <nav class="nav" aria-label="主导航">
       <a href="/"${navCurrentAttr("/", path)}><span data-copy="public.nav.home">首页</span></a>
       <a href="/courses/"${navCurrentAttr("/courses/", path)}><span data-copy="public.nav.courses">免费课程</span></a>
-      <a href="/#roadmap"><span data-copy="public.nav.roadmap">成长路线</span></a>
+      <a href="/roadmap/"${navCurrentAttr("/roadmap/", path)}><span data-copy="public.nav.roadmap">独立站 0-1 实战规划</span></a>
       <a href="/about/"${navCurrentAttr("/about/", path)}><span data-copy="public.nav.about">关于春哥</span></a>
       <a href="/coaching/"${navCurrentAttr("/coaching/", path)}><span data-copy="public.nav.coaching">一对一带教</span></a>
       <a href="/cases/"${navCurrentAttr("/cases/", path)}><span data-copy="public.nav.cases">学员案例</span></a>
@@ -2161,7 +2178,7 @@ function publicShell({ title, description, body, bare = false, path = "", wide =
 <div class="mobile-nav" id="mobile-nav">
   <a href="/"><span data-copy="public.nav.home">首页</span> <small>01</small></a>
   <a href="/courses/"><span data-copy="public.nav.courses">免费课程</span> <small>02</small></a>
-  <a href="/#roadmap"><span data-copy="public.nav.roadmap">成长路线</span> <small>03</small></a>
+  <a href="/roadmap/"><span data-copy="public.nav.roadmap">独立站 0-1 实战规划</span> <small>03</small></a>
   <a href="/about/"><span data-copy="public.nav.about">关于春哥</span> <small>04</small></a>
   <a href="/coaching/"><span data-copy="public.nav.coaching">一对一带教</span> <small>05</small></a>
   <a href="/cases/"><span data-copy="public.nav.cases">学员案例</span> <small>06</small></a>
@@ -3565,10 +3582,14 @@ function copyFormGroups(copy) {
         </label>`;
       })
       .join("");
-    // 使用 <details> 折叠分组，配置项较多时避免页面过长；默认展开第一组
-    return `<details class="a-copy-group"${g.title === COPY_GROUPS[0].title ? " open" : ""}>
+    // 使用 <details> 折叠分组，配置项较多时避免页面过长；默认全部折叠，需要时再点开
+    return `<details class="a-copy-group">
       <summary><span>${g.title}</span><small class="a-hint">${keys.length} 项</small></summary>
       <div class="a-form-grid">${rows}</div>
+      <div class="a-copy-group-foot">
+        <span class="a-hint">修改本组后点保存，整页文案一起提交生效。</span>
+        <button class="btn btn-primary btn-sm" type="submit">保存本组文案</button>
+      </div>
     </details>`;
   }).join("");
 }
@@ -4209,7 +4230,7 @@ async function renderMemberHome(env, request, member) {
   <p class="m-hero-lead" data-copy="member.home.welcome.description">这里整理了从产品市场验证、独立站搭建，到内容获客、广告投放和持续优化的学习内容。你可以按照五阶段路线系统学习，也可以根据自己当前项目的问题，直接找到对应内容。</p>
   <div class="m-hero-meta">
     <span>会员编号 <b>${escapeHtml(member.member_code)}</b></span>
-    <span class="m-tag-ok" data-copy="member.home.meta.normal">正常 · VIP会员</span>
+    <span class="m-tag-ok"><span data-copy="member.home.meta.normal">正常 · </span><span class="m-vip-badge">VIP会员</span></span>
     <span>会员课程 <b>${memberItems.length}</b> 门 · 运营资料 <b>${resourceCount}</b> 条</span>
   </div>
   <div class="m-hero-actions">
@@ -6069,7 +6090,8 @@ function normalizeContentInput(body) {
   }
 
   // 允许留空：保存时由服务端按标题自动生成拼音 slug，并做唯一性处理
-  const slug = String(body.slug || "").trim().toLowerCase();
+  // 用户输入时自动标准化为小写+短横线（如 "Budget List" → "budget-list"）
+  const slug = normalizeSlugInput(body.slug);
   if (slug && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) {
     return { error: "invalid_slug", message: "访问路径只能使用小写字母、数字和短横线。" };
   }
@@ -6153,7 +6175,7 @@ function normalizeCategoryInput(body) {
   if (!name || name.length > 60) {
     return { error: "invalid_name", message: "分类名称不能为空且不超过 60 字。" };
   }
-  const slug = String(body.slug || "").trim().toLowerCase();
+  const slug = normalizeSlugInput(body.slug);
   if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(slug)) {
     return { error: "invalid_slug", message: "分类标识只能使用小写字母、数字和短横线。" };
   }
@@ -6194,7 +6216,8 @@ function normalizeResourceInput(body) {
   const resourceType = requestedResourceType || RESOURCE_TYPE_ARTICLE;
 
   // URL Slug：可选；留空时由创建接口按 id 自动生成
-  const slugRaw = String(body.slug || "").trim().toLowerCase();
+  // 用户输入时自动标准化为小写+短横线
+  const slugRaw = normalizeSlugInput(body.slug);
   if (slugRaw && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(slugRaw)) {
     return { error: "invalid_slug", message: "URL Slug 只能使用小写字母、数字与短横线。" };
   }
@@ -6272,7 +6295,7 @@ function normalizeToolInput(body) {
     return { error: "invalid_name", message: "工具名称不能为空，且不超过 80 个字。" };
   }
 
-  const slug = String(body.slug || "").trim().toLowerCase();
+  const slug = normalizeSlugInput(body.slug);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
     return { error: "invalid_slug", message: "工具标识只能使用小写字母、数字与短横线。" };
   }
@@ -6297,7 +6320,7 @@ function normalizeCaseInput(body) {
     return { error: "invalid_title", message: "案例标题不能为空，且不超过 120 个字。" };
   }
 
-  const slug = String(body.slug || "").trim().toLowerCase();
+  const slug = normalizeSlugInput(body.slug);
   if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) {
     return { error: "invalid_slug", message: "访问路径只能使用小写字母、数字和短横线。" };
   }
@@ -10187,9 +10210,9 @@ async function handleHome(request, env) {
   for (const [marker, html] of blocks) body = body.replace(marker, () => html);
   return new Response(
     publicShell({
-      title: "独立站实战与一对一带教",
+      title: "独立站与一对一带教",
       description:
-        "春哥独立站实战平台：免费实战课程、实操工具与一对一实战带教，覆盖选品验证、独立站搭建、社媒获客、广告投放、SEO 与订单转化全流程。",
+        "春哥独立站：免费课程、实操工具与一对一带教，覆盖选品验证、独立站搭建、社媒获客、广告投放、SEO 与订单转化全流程。",
       path: "/",
       body,
       bare: true,
@@ -10205,6 +10228,30 @@ async function renderPartialPage(request, env, { asset, title, description }) {
     return new Response("页面不存在", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...BASE_HEADERS } });
   }
   return new Response(publicShell({ title, description, path: requestPath(request), body: partial }), { headers: PUBLIC_HTML_HEADERS });
+}
+
+/** 独立站 0-1 实战规划独立页：复用首页 #roadmap 板块的同一渲染函数 */
+async function renderRoadmapPage(request, env) {
+  const [partial, roadmapData, copy] = await Promise.all([
+    fetchAssetText(env, request, "/partials/roadmap.html"),
+    loadRoadmapData(env, request),
+    loadCopy(env),
+  ]);
+  if (!partial) {
+    return new Response("页面不存在", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...BASE_HEADERS } });
+  }
+  let body = partial;
+  body = body.replace("<!--ROADMAP_MEMBER_NOTE-->", () => renderRoadmapMemberNote(copy));
+  body = body.replace("<!--ROADMAP_STAGES-->", () => renderRoadmapStages(roadmapData));
+  return new Response(
+    publicShell({
+      title: "独立站 0-1 实战规划",
+      description: "独立站 0-1 实战规划：从产品选择、独立站搭建、流量获取到订单转化的五阶段完整业务路线。",
+      path: requestPath(request),
+      body,
+    }),
+    { headers: PUBLIC_HTML_HEADERS }
+  );
 }
 
 /** 静态知识文章：正文仍维护在原静态文件，页头页脚统一由 publicShell 渲染 */
@@ -10290,6 +10337,10 @@ async function handleRequest(request, env, ctx, url) {
           title: "一对一实战带教",
           description: "一对一实战带教：结合你的产品、项目基础和进度，把独立站从 0 到 1 真正做出来。",
         });
+      }
+      // 独立站 0-1 实战规划（原首页 #roadmap 板块独立成页）
+      if (url.pathname === "/roadmap" || url.pathname === "/roadmap/") {
+        return await renderRoadmapPage(request, env);
       }
       // 静态知识文章统一套公共外壳（正文仍维护在各自静态文件）
       if (STATIC_ARTICLE_PATHS.has(url.pathname)) {
