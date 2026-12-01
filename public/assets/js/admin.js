@@ -14,6 +14,28 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(selector));
   };
 
+  /* ---------------- slug 输入框：实时标准化为 小写字母+数字+短横线 ----------------
+   * 与服务端 normalizeSlugInput 规则一致：
+   * "Budget List" → "budget-list"，"Hello_World!" → "hello-world"
+   * 在 blur（失焦）时统一转换，避免输入过程中打断用户。
+   */
+  function normalizeSlugValue(value) {
+    return String(value || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_./\\,，、:：;；!！?？'"()[\]{}\u3000]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+  $$('input[name="slug"], input[data-slug-auto]').forEach(function (input) {
+    input.addEventListener("blur", function () {
+      var normalized = normalizeSlugValue(input.value);
+      if (normalized !== input.value) {
+        input.value = normalized;
+      }
+    });
+  });
+
   /* ---------------- 富文本工具栏：统一按钮与命令分发 ---------------- */
   var RT_TOOLBAR_ITEMS = [
     { cmd: "formatBlock", val: "h2", label: "H2", title: "二级标题" },
