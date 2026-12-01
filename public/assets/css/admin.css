@@ -752,6 +752,17 @@
   background: #fff;
 }
 
+/* 分组卡片底部的「保存本组文案」按钮行 */
+.a-copy-group-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
 .a-copy-group > summary {
   display: flex;
   align-items: center;
