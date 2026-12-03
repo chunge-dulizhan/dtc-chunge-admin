@@ -630,9 +630,17 @@
   function fmt(iso) {
     if (!iso) return "—";
     var s = String(iso);
-    var date = s.slice(0, 10);
-    var time = s.length > 11 ? s.slice(11, 16) : "";
-    return time ? date + " " + time : date;
+    // 纯日期（如 2026-11-26）直接返回，不做时区换算
+    if (s.length <= 10) return s;
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return s;
+    // 统一按北京时间（UTC+8）展示
+    var bj = new Date(d.getTime() + 8 * 3600 * 1000);
+    var p = function (n) { return ("0" + n).slice(-2); };
+    return (
+      bj.getUTCFullYear() + "-" + p(bj.getUTCMonth() + 1) + "-" + p(bj.getUTCDate()) +
+      " " + p(bj.getUTCHours()) + ":" + p(bj.getUTCMinutes())
+    );
   }
 
   function statusTag(status) {
@@ -2222,7 +2230,7 @@
             '<td><span class="a-mono">' + (m.code_hint ? esc(m.code_hint) : '<span class="a-tag disabled">未生成</span>') + "</span></td>" +
             "<td>" + statusTag(m.status) + "</td>" +
             '<td><span class="a-mono">' + esc(fmt(m.created_at)) + "</span></td>" +
-            '<td><span class="a-mono">' + esc(m.last_login_at ? fmt(m.last_login_at) : "从未登录") + "</span></td>" +
+            '<td><span class="a-mono">' + esc(m.last_active_at ? fmt(m.last_active_at) : "从未登录") + "</span></td>" +
             '<td><div class="a-actions">' + actions + "</div></td></tr>";
         })
         .join("");
@@ -2563,6 +2571,7 @@
       return;
     }
     tbody.innerHTML = items.map(function (c) {
+      var isNotes = contentScope === "product_notes";
       var actions =
         '<button class="a-mini" data-act="edit" data-id="' + c.id + '">编辑</button>' +
         (c.status === "published"
@@ -2572,12 +2581,19 @@
       var cover = c.cover_image
         ? '<img class="a-cell-cover" src="' + esc(c.cover_image) + '" alt="" loading="lazy">'
         : '<span class="a-cell-cover is-empty">—</span>';
+      // 研究笔记：第三列显示发布时间、第四列显示正文长度；会员课程仍显示阶段与课程类型
+      var col3 = isNotes
+        ? (c.published_at ? esc(fmt(c.published_at)) : "未发布")
+        : esc(c.stage_label || "未归阶段");
+      var col4 = isNotes
+        ? (Number(c.body_length) ? esc(c.body_length) + " 字" : "—")
+        : "图文实战课程";
       return (
         "<tr><td>" + cover + "</td>" +
         '<td><span class="a-cell-title">' + esc(c.title) + '</span><span class="a-cell-sub mono">' +
         esc(c.slug) + (c.content_type === "chapter" ? " · 章节" : "") + "</span></td>" +
-        "<td>" + esc(c.stage_label || "未归阶段") + "</td>" +
-        "<td>图文实战课程</td>" +
+        "<td>" + col3 + "</td>" +
+        "<td>" + col4 + "</td>" +
         "<td>VIP会员</td>" +
         "<td>" + statusTag(c.status) + "</td>" +
         '<td><span class="a-mono">' + esc(c.sort_order) + "</span></td>" +
@@ -2786,7 +2802,11 @@
         if (data) {
           contentEditingId = data.item.id;
           $("#content-dialog-title").textContent =
-            contentScope === "free_course" ? "编辑免费课程" : "编辑图文实战课程";
+            contentScope === "free_course"
+              ? "编辑免费课程"
+              : contentScope === "product_notes"
+                ? "编辑研究笔记"
+                : "编辑图文实战课程";
           form.elements.title.value = data.item.title || "";
           form.elements.slug.value = data.item.slug || "";
           // 编辑历史内容：保留原 slug，标题变化不重新生成
@@ -2794,6 +2814,11 @@
           // 免费课程已取消单选分类，字段仅图文实战课程存在
           if (form.elements.category_id) form.elements.category_id.value = data.item.category_id || "";
           form.elements.nav_category.value = data.item.nav_category || "";
+          // 产品研究笔记：市场/品类标签回填（由服务端从 nav_category 拆出）
+          if (contentScope === "product_notes") {
+            if (form.elements.note_market) form.elements.note_market.value = data.item.market || "";
+            if (form.elements.note_category) form.elements.note_category.value = data.item.category || "";
+          }
           form.elements.cover_image.value = data.item.cover_image || "";
           form.elements.content_type.value = data.item.content_type || "article";
           form.elements.access_level.value = data.item.access_level || "member";
@@ -3036,14 +3061,29 @@
   }
 
   function initContent(options) {
-    contentScope = options && options.scope === "free_course" ? "free_course" : "member_course";
-    contentApiBase = contentScope === "free_course" ? "/api/admin/free-courses" : "/api/admin/member-courses";
+    var scope = options && options.scope || "member_course";
+    contentScope = scope;
+    if (scope === "free_course") {
+      contentApiBase = "/api/admin/free-courses";
+    } else if (scope === "product_notes") {
+      contentApiBase = "/api/admin/product-notes";
+    } else {
+      contentApiBase = "/api/admin/member-courses";
+    }
     bindDialogBasics();
     var dialog = $("#content-dialog");
     var form = $("#content-form");
     contentSlugAuto = bindSlugAuto(form, contentScope);
     var alertEl = $("#content-alert");
     var submit = $("#content-submit");
+
+    // 产品研究笔记没有"所属阶段"，隐藏该字段并跳过校验
+    if (scope === "product_notes") {
+      var catField = $("#content-category");
+      if (catField) catField.value = "";
+      var stageWrap = $("#content-stage-checks");
+      if (stageWrap) stageWrap.closest(".a-field").style.display = "none";
+    }
 
     $$("[data-new-content]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -3257,6 +3297,11 @@
       // 免费课程：分类关联为多选（四个固定分类 + 13 个专题）
       if (contentScope === "free_course") {
         payload.category_ids = fd.getAll("category_ids").map(Number);
+      }
+      // 产品研究笔记：市场/品类标签（服务端存进 nav_category）
+      if (contentScope === "product_notes") {
+        payload.note_market = fd.get("note_market") || "";
+        payload.note_category = fd.get("note_category") || "";
       }
 
       try {
@@ -4877,6 +4922,7 @@
   else if (page === "members") initMembers();
   else if (page === "content") initContent();
   else if (page === "free-courses") initContent({ scope: "free_course" });
+  else if (page === "product-notes") initContent({ scope: "product_notes" });
   else if (page === "categories") initCategoriesPage();
   else if (page === "resources") initResources();
   else if (page === "tools") initTools();

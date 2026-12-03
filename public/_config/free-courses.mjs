@@ -18,6 +18,9 @@ export const MEMBER_COURSE_SCOPE = "member_course";
 /** 工具指南板块（如 AI 选品 SOP，仅用于板块归属标注） */
 export const TOOL_GUIDE_SCOPE = "tool_guide";
 
+/** 春哥的产品研究笔记板块（会员专享，公开页只展示摘要） */
+export const PRODUCT_NOTES_SCOPE = "product_notes";
+
 /**
  * 四个固定免费课程分类（顺序即展示顺序）
  * slug        content_categories.slug

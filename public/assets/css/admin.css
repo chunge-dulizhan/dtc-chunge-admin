@@ -21,8 +21,8 @@
 .a-top-inner {
   display: flex;
   align-items: center;
-  gap: 28px;
-  width: min(100% - 48px, 1280px);
+  gap: 20px;
+  width: min(100% - 48px, 1440px);
   margin-inline: auto;
   height: 66px;
 }
@@ -66,7 +66,9 @@
 .a-nav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -77,10 +79,11 @@
 
 .a-nav a {
   flex: none;
-  padding: 8px 13px;
+  padding: 8px 10px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   color: var(--on-dark-soft);
   transition: background 0.2s var(--ease), color 0.2s var(--ease);
 }

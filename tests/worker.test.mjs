@@ -2392,14 +2392,15 @@ let memberCookie = "";
   assert.ok(navMatch, "后台页面必须包含导航");
   const navHtml = navMatch[1];
   const navLinks = navHtml.match(/<a class="/g) || [];
-  assert.equal(navLinks.length, 10, "后台导航必须恰好 10 个板块（含分类管理）");
-  for (const label of ["概览", "会员管理", "图文实战课程", "首页免费课程", "运营资料库", "分类管理", "工具管理", "案例管理", "网站设置", "操作日志"]) {
+  assert.equal(navLinks.length, 11, "后台导航必须恰好 11 个板块（含分类管理与产品研究笔记）");
+  for (const label of ["概览", "会员管理", "图文实战课程", "首页免费课程", "产品研究笔记", "运营资料库", "分类管理", "工具管理", "案例管理", "网站设置", "操作日志"]) {
     assert.ok(navHtml.includes(label), `导航必须包含「${label}」`);
   }
   assert.ok(navHtml.includes("/admin/free-courses/"), "导航必须包含独立首页免费课程入口");
+  assert.ok(navHtml.includes("/admin/product-notes/"), "导航必须包含产品研究笔记入口");
   assert.ok(navHtml.includes("/admin/resources/"), "导航必须包含独立运营资料库入口");
   assert.ok(navHtml.includes("/admin/categories/"), "导航必须包含分类管理入口");
-  pass("后台导航 10 个板块：首页免费课程、运营资料库与分类管理并列");
+  pass("后台导航 11 个板块：首页免费课程、产品研究笔记、运营资料库与分类管理并列");
 
   // 分类管理页可直接访问（维护三个板块的二级分类名称）
   const hiddenPage = await call("/admin/categories/", { cookie: adminCookie });

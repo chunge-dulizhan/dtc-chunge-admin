@@ -16,6 +16,7 @@ import {
   FREE_COURSE_SCOPE,
   FREE_COURSE_CATEGORY_SLUGS,
   FREE_COURSE_TOPICS,
+  PRODUCT_NOTES_SCOPE,
   findFreeCourseCategoryBySlug,
   orderFreeCourseCategories,
 } from "./_config/free-courses.mjs";
@@ -52,7 +53,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261130g";
+const ASSET_V = "20261203d";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";
@@ -367,8 +368,8 @@ async function getMemberSession(request, env) {
     return { state: "blocked", member: { member_code: row.member_code, status: row.status } };
   }
 
-  // 降低写入频率：超过 1 小时才刷新 last_seen_at
-  if (Date.now() - Date.parse(row.last_seen_at) > 60 * 60 * 1000) {
+  // 活跃时间刷新：5 分钟内的重复访问不重复写库，超过 5 分钟刷新 last_seen_at
+  if (Date.now() - Date.parse(row.last_seen_at) > 5 * 60 * 1000) {
     const stamp = nowIso();
     await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(stamp, row.session_id).run();
   }
@@ -529,6 +530,8 @@ function toMemberDto(row) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     last_login_at: row.last_login_at || "",
+    // 最近活跃：取「最近一次登录」与「最近一次访问会话刷新」中较晚的一个
+    last_active_at: [row.last_login_at || "", row.last_active_at || ""].sort().pop() || "",
     code_hint: row.code_hint || "",
     has_active_code: !!row.code_hint,
   };
@@ -615,7 +618,8 @@ async function listMembers(env, url) {
     .prepare(
       `SELECT m.*, (SELECT ac.code_hint FROM access_codes ac
                      WHERE ac.member_id = m.id AND ac.status = 'active'
-                     ORDER BY ac.id DESC LIMIT 1) AS code_hint
+                     ORDER BY ac.id DESC LIMIT 1) AS code_hint,
+                    (SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.member_id = m.id) AS last_active_at
          FROM members m ${whereSql}
         ORDER BY m.id DESC LIMIT ? OFFSET ?`
     )
@@ -923,6 +927,34 @@ function plainText(value) {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/[*_`>#]/g, "")
     .trim();
+}
+
+/** 把 ISO 时间按北京时间（UTC+8）格式化为 "YYYY-MM-DD HH:mm"，空值返回空串 */
+function formatBeijing(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** 产品研究笔记：摘要留空时，从正文首段自动生成简短摘要（仅写入 excerpt 公开字段） */
+function excerptFromBody(body) {
+  const text = String(body || "")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`>#|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return "";
+  return text.length > 90 ? text.slice(0, 90) + "…" : text;
 }
 
 function inlineMd(text) {
@@ -1372,6 +1404,58 @@ const COPY_DEFAULT = {
   // 路线顶部会员权益说明（独立配置，留空不展示；不再在每个阶段重复 VIP 徽标）
   "public.home.roadmap.member_note":
     "以下为独立站各阶段涉及的主要实操工作，会员中心提供配套内容和工具，一对一带教根据实际项目情况安排指导重点。",
+  // 首页 · 春哥的产品研究笔记
+  "public.home.product_research.title": "春哥的产品研究笔记",
+  "public.home.product_research.description":
+    "我持续研究自己感兴趣、曾经考虑经营的海外产品方向，从市场需求、竞品分析到产品筛选与商业可行性判断，把真正有价值的研究成果分享给会员。我负责研究和筛选，你负责选择和执行。",
+  "public.home.product_research.cta": "了解产品研究笔记",
+  // 公开介绍页 /product-research/ · 春哥的产品研究笔记
+  "public.product_research.kicker": "PRODUCT RESEARCH · MEMBER ONLY",
+  "public.product_research.title": "春哥的产品研究笔记",
+  "public.product_research.subtitle": "发现值得关注的海外产品机会",
+  "public.product_research.description":
+    "我会持续关注不同国家和市场、不同产品品类，从中寻找有市场需求、具备差异化潜力的产品方向。\n结合产品特点、市场需求、竞品情况和经营空间，分享经过筛选和研究的产品方向，以及背后的选品思路和市场判断。",
+  "public.product_research.hero_image": "",
+  "public.product_research.hero.tag1": "跨市场",
+  "public.product_research.hero.tag2": "跨品类",
+  "public.product_research.hero.tag3": "产品机会研究",
+  "public.product_research.hero.tag4": "会员专享",
+  "public.product_research.research.section.title": "我会研究哪些内容？",
+  "public.product_research.research.section.desc": "每一期围绕一个具体的产品方向展开，从市场、产品到经营可行性，进行多维度研究。",
+  "public.product_research.research.card1.title": "产品方向与市场定位",
+  "public.product_research.research.card1.desc": "研究具体产品的功能、特点、使用场景、目标市场和消费群体，明确产品面向谁、解决什么需求。",
+  "public.product_research.research.card2.title": "市场需求与发展空间",
+  "public.product_research.research.card2.desc": "分析目标市场的消费需求、市场表现、搜索趋势及相关行业信息，判断产品是否具备值得进一步关注的市场空间。",
+  "public.product_research.research.card3.title": "竞品分析与竞争格局",
+  "public.product_research.research.card3.desc": "研究市场上的主要竞争品牌和产品，了解竞品的价格、功能、设计、卖点、销售表现及用户反馈。",
+  "public.product_research.research.card4.title": "产品差异化与组合策略",
+  "public.product_research.research.card4.desc": "分析现有产品的优势与不足，从功能、设计、材质、使用场景和产品组合等方面，寻找可能的差异化切入点。",
+  "public.product_research.research.card5.title": "售价、成本与经营模型",
+  "public.product_research.research.card5.desc": "研究目标市场的产品售价、预估采购成本、物流及其他经营费用，结合毛利和营销成本，初步评估产品的经营空间。",
+  "public.product_research.research.card6.title": "风险评估与综合判断",
+  "public.product_research.research.card6.desc": "综合市场竞争、供应链、产品质量、物流、合规及运营难度等因素，分析潜在风险，并给出春哥自己的研究结论和是否值得进一步尝试的判断。",
+  "public.product_research.value.section.title": "会员可以获得什么？",
+  "public.product_research.value.card1.title": "直接获得已经完成的产品研究",
+  "public.product_research.value.card1.desc": "不只是分享一个产品名称，而是提供围绕具体产品方向展开的市场分析、竞品情况、产品定位、售价空间和经营判断。",
+  "public.product_research.value.card2.title": "获得经过前期筛选的产品方向",
+  "public.product_research.value.card2.desc": "这些方向来自春哥自己感兴趣、愿意投入时间研究的产品。会员可以直接了解研究成果，不必每次都从零开始寻找和筛选产品。",
+  "public.product_research.value.card3.title": "了解真实的市场与竞争情况",
+  "public.product_research.value.card3.desc": "通过市场需求、目标消费者、竞品表现、产品特点及市场反馈等信息，了解一个产品方向目前面临的机会与竞争。",
+  "public.product_research.value.card4.title": "发现产品差异化与切入机会",
+  "public.product_research.value.card4.desc": "了解现有产品有哪些特点和不足，以及可以从功能、设计、材质、使用场景或产品组合等方面寻找哪些差异化空间。",
+  "public.product_research.value.card5.title": "参考售价、成本与经营空间分析",
+  "public.product_research.value.card5.desc": "了解目标市场的产品售价、预估成本、潜在费用和利润空间，提前认识可能影响经营结果的关键因素。",
+  "public.product_research.value.card6.title": "获得春哥的研究结论与下一步建议",
+  "public.product_research.value.card6.desc": "每期研究都会给出春哥自己的分析判断，包括为什么关注这个方向、值得进一步研究的地方、存在的风险，以及如果自己准备尝试，下一步应该重点确认什么。",
+  "public.product_research.value.note": "这些研究成果是帮助你判断和选择产品方向的参考，不代表产品已经完成供应链验证或实际销售验证。",
+  "public.product_research.notes.section.title": "最新产品研究",
+  "public.product_research.notes.section.desc": "持续分享不同市场、不同品类的产品机会与研究判断。",
+  "public.product_research.cta.login": "登录会员查看完整笔记",
+  "public.product_research.cta.coaching": "了解一对一带教",
+  "public.product_research.disclaimer":
+    "本栏目不是产品调研教学栏目，不是每日爆品推荐，也不承诺出单或盈利。研究结论仅作为会员选择产品方向的参考，实际经营结果取决于你的供应链、成本、质量与执行验证。",
+  "public.product_research.notes.card.locked_label": "会员专享全文",
+  "public.product_research.notes.card.read_cta": "登录后阅读",
   // 首页 · 一对一带教
   "public.home.coaching.title": "一对一实战带教",
   "public.home.coaching.description":
@@ -1588,6 +1672,7 @@ const COPY_DEFAULT = {
   // 会员中心导航
   "member.nav.home": "会员首页",
   "member.nav.courses": "图文实战课程",
+  "member.nav.product-research": "产品研究笔记",
   "member.nav.tools": "网页工具库",
   "member.nav.resources": "运营资料库",
   "member.nav.updates": "更新内容",
@@ -1656,6 +1741,11 @@ const COPY_DEFAULT = {
   "member.side.contact": "带教咨询微信 ch022427",
   // 会员中心顶栏
   "member.topbar.title": "会员中心",
+  // 会员中心 · 产品研究笔记页
+  "member.product_research.eyebrow": "Member Only / 产品研究笔记",
+  "member.product_research.title": "春哥的产品研究笔记",
+  "member.product_research.description":
+    "我持续研究自己感兴趣、曾经考虑经营的海外产品方向，从市场需求、竞品分析到产品筛选与商业可行性判断，把真正有价值的研究成果分享给会员。我负责研究和筛选，你负责选择和执行。",
   // 会员首页 新增板块与按钮
   "member.home.hero.eyebrow": "Member Center / 会员学习中心",
   "member.home.meta.normal": "正常 · VIP会员",
@@ -1765,13 +1855,13 @@ const HOME_PICKS_LIMIT = 8;
 const COPY_MAX_LEN = 200;
 const COPY_MAX_LEN_LONG = 1200;
 
-// 长文本 key：FAQ 回答、页面段落/列表/说明；标题与按钮文字仍为单行短文本
-const COPY_LONG_KEY_RE =
-  /^public\.home\.faq\.a(?:[1-9]|10)$|^public\.home\.about\.(?:intro|coaching|note|(?:exp|field|service)\.text)$|^public\.home\.hero\.(?:audience)$|^public\.home\.roadmap\.member_note$|^public\.home\.coaching\.(?:description|step[1-5]\.description|boundary\.text|compare\.[a-z]+\.(?:description|item[1-6]))$|^public\.home\.knowledge\.picks$|^public\.about\.(?:intro|doing\.p1|doing\.p2|exp\.text|philosophy\.item[1-3]|note)$|^public\.coaching\.(?:intro|compare\.[a-z]+\.(?:desc|li[1-3])|how\.text|notes\.item[1-3]|contact\.text[12])$|^public\.cases\.(?:description|detail\.wechat\.description)$/;
+// 短文本 key：标题、导航、按钮、徽章等仍为 200 字；其余正文/内容类文案统一放宽到 1200
+const COPY_SHORT_KEY_RE =
+  /\.(?:title|subtitle|tagline|kicker|eyebrow|label|name|badge|button|tag)$|\.cta(?:\.|$)|^(?:public|member|admin)\.nav\.|^member\.(?:side|topbar)\./;
 
-/** 按 key 返回最大长度：长文本 1200，其余 200 */
+/** 按 key 返回最大长度：标题等短文本 200，正文内容 1200 */
 function copyMaxLen(key) {
-  return COPY_LONG_KEY_RE.test(key) ? COPY_MAX_LEN_LONG : COPY_MAX_LEN;
+  return COPY_SHORT_KEY_RE.test(key) ? COPY_MAX_LEN : COPY_MAX_LEN_LONG;
 }
 
 let copyCache = { at: 0, value: null };
@@ -2020,6 +2110,7 @@ function memberNav(active) {
   const items = [
     ["home", "/member/app/", "会员首页"],
     ["courses", "/member/app/courses/", "图文实战课程"],
+    ["product-research", "/member/app/product-research/", "产品研究笔记"],
     ["tools", "/member/app/tools/", "网页工具库"],
     ["resources", "/member/app/resources/", "运营资料库"],
     ["updates", "/member/app/updates/", "更新内容"],
@@ -2045,7 +2136,7 @@ function memberShell({ title, active, member, body }) {
 <title>${escapeHtml(title)}｜会员中心｜独立站春哥</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0e1318">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/member.css?v=${ASSET_V}">
 </head>
@@ -2146,7 +2237,7 @@ function publicShell({ title, description, body, bare = false, path = "", wide =
 <link rel="canonical" href="${escapeHtml(pageUrl)}">
 <meta name="impact-site-verification" value="c1ca5be5-1a0b-44a5-a565-0dc48d142fde">
 <meta name="theme-color" content="#0e1318">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/member.css?v=${ASSET_V}">
 <script>document.documentElement.classList.add("js");</script>
@@ -2255,7 +2346,7 @@ function statePage({ title, heading, message, memberCode, actionHref, actionText
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}｜独立站春哥</title>
 <meta name="robots" content="noindex, nofollow">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/member.css?v=${ASSET_V}">
 </head>
@@ -2302,7 +2393,7 @@ function adminAuthPage({ needsSetup }) {
 <title>${needsSetup ? "初始化管理员" : "管理员登录"}｜独立站春哥</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0e1318">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/admin.css?v=${ASSET_V}">
 </head>
@@ -2339,6 +2430,7 @@ function adminShell({ title, active, admin, page, body }) {
     ["members", "/admin/members/", "会员管理"],
     ["content", "/admin/content/", "图文实战课程"],
     ["free-courses", "/admin/free-courses/", "首页免费课程"],
+    ["product-notes", "/admin/product-notes/", "产品研究笔记"],
     ["resources", "/admin/resources/", "运营资料库"],
     ["categories", "/admin/categories/", "分类管理"],
     ["tools", "/admin/tools/", "工具管理"],
@@ -2362,7 +2454,7 @@ function adminShell({ title, active, admin, page, body }) {
 <title>${escapeHtml(title)}｜管理后台｜独立站春哥</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0e1318">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/member.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/admin.css?v=${ASSET_V}">
@@ -2380,7 +2472,6 @@ function adminShell({ title, active, admin, page, body }) {
     <nav class="a-nav" aria-label="后台导航">${nav}</nav>
     <div class="a-top-right">
       <a class="a-top-link" href="/member/app/" target="_blank" rel="noopener">会员中心</a>
-      <span class="a-admin-name">${escapeHtml(admin.username)}</span>
       <button class="a-logout" type="button" data-admin-logout>退出</button>
     </div>
   </div>
@@ -2451,7 +2542,7 @@ function adminMembersBody(stats = {}) {
     <thead>
       <tr>
         <th>会员编号</th><th>会员</th><th>访问码</th><th>状态</th>
-        <th>添加时间</th><th>最近登录</th><th class="a-right">操作</th>
+        <th>添加时间</th><th>最近活跃</th><th class="a-right">操作</th>
       </tr>
     </thead>
     <tbody id="member-rows">
@@ -2518,7 +2609,8 @@ function adminMembersBody(stats = {}) {
 
 function adminContentBody(opts = {}) {
   const free = opts.scope === FREE_COURSE_SCOPE;
-  const member = !free; // 课程内容板块只有「图文实战课程」与「首页免费课程」两个入口
+  const isProductNotes = !!opts.productNotes;
+  const member = !free && !isProductNotes; // 课程内容板块只有「图文实战课程」与「首页免费课程」两个入口
   const stats = opts.stats || {};
   const categories = opts.categories || [];
   const topics = opts.topics || [];
@@ -2542,11 +2634,16 @@ function adminContentBody(opts = {}) {
         <span class="a-hint">单选：勾选其中一个阶段；勾选其他阶段会自动替换当前选择。</span>
       </div>`
     : "";
-  const scopeFields = member
+  const scopeFields = (member || isProductNotes)
     ? `<input type="hidden" name="nav_category" value="member">
       <input type="hidden" name="access_level" value="member">
       <label class="a-field"><span>内容类型</span><select name="content_type"><option value="article">图文课程</option><option value="chapter">章节</option></select></label>
-      <label class="a-field"><span>会员权限</span><input value="VIP会员" readonly></label>`
+      <label class="a-field"><span>会员权限</span><input value="VIP会员" readonly></label>${
+        isProductNotes
+          ? `<label class="a-field"><span>市场标签（可选）</span><input name="note_market" maxlength="20" placeholder="例如：北美市场"></label>
+      <label class="a-field"><span>品类标签（可选）</span><input name="note_category" maxlength="20" placeholder="例如：时尚饰品"></label>`
+          : ""
+      }`
     : `<input type="hidden" name="nav_category" value="">
       <input type="hidden" name="content_type" value="article">
       <input type="hidden" name="access_level" value="free">`;
@@ -2575,7 +2672,9 @@ function adminContentBody(opts = {}) {
       .map((c) => `<option value="${c.slug}">${escapeHtml(c.label)}</option>`)
       .join("")}
   </select>`
-    : `<select class="a-input" id="content-category-filter">
+    : isProductNotes
+      ? ""
+      : `<select class="a-input" id="content-category-filter">
     <option value="">全部分类</option>
     <optgroup label="栏目">
     ${categories
@@ -2588,10 +2687,10 @@ function adminContentBody(opts = {}) {
       .join("")}
     </optgroup>
   </select>`;
-  const listBlock = member
+  const listBlock = (member || isProductNotes)
     ? `<div class="a-table-wrap">
   <table class="a-table">
-    <thead><tr><th>封面</th><th>课程名称</th><th>所属阶段</th><th>课程类型</th><th>会员权限</th><th>状态</th><th>排序</th><th>更新时间</th><th class="a-right">操作</th></tr></thead>
+    <thead><tr><th>封面</th><th>${isProductNotes ? "研究笔记标题" : "课程名称"}</th><th>${isProductNotes ? "发布时间" : "所属阶段"}</th><th>${isProductNotes ? "正文长度" : "课程类型"}</th><th>会员权限</th><th>状态</th><th>排序</th><th>更新时间</th><th class="a-right">操作</th></tr></thead>
     <tbody id="content-rows"><tr><td colspan="9" class="a-empty">加载中…</td></tr></tbody>
   </table>
 </div>`
@@ -2599,25 +2698,26 @@ function adminContentBody(opts = {}) {
   <!-- 分组在 JS renderContents 中动态渲染；默认占位 -->
   <div class="a-empty-row">加载中…</div>
 </div>`;
-  const pageTitle = member ? "图文实战课程" : "首页免费课程";
-  const pageDesc = member
-    ? "只管理会员专属图文实战课程。阶段固定五选一，权限固定 VIP会员，草稿与下架课程不对会员展示。"
-    : "只管理首页与免费课程页公开展示的免费课程。栏目与专题可多选，权限固定免费公开，发布后无需登录即可阅读。";
-  const titleKey = free ? "admin.pages.free-courses.title" : "admin.pages.content.title";
-  const descKey = free ? "admin.pages.free-courses.description" : "admin.pages.content.description";
+  const pageTitle = isProductNotes ? "春哥的产品研究笔记" : (member ? "图文实战课程" : "首页免费课程");
+  const pageDesc = isProductNotes
+    ? "会员专享产品研究笔记。公开介绍页只展示标题、摘要、封面与发布时间；正文仅会员可见。"
+    : member
+      ? "只管理会员专属图文实战课程。阶段固定五选一，权限固定 VIP会员，草稿与下架课程不对会员展示。"
+      : "只管理首页与免费课程页公开展示的免费课程。栏目与专题可多选，权限固定免费公开，发布后无需登录即可阅读。";
+  const titleKey = isProductNotes ? "admin.pages.product-notes.title" : (free ? "admin.pages.free-courses.title" : "admin.pages.content.title");
+  const descKey = isProductNotes ? "admin.pages.product-notes.description" : (free ? "admin.pages.free-courses.description" : "admin.pages.content.description");
+  const eyebrowText = isProductNotes ? "Product Notes" : (member ? "Member Courses" : "Free Courses");
+  const newBtnText = isProductNotes ? "新建研究笔记" : (member ? "新建图文实战课程" : "新建免费课程");
+  const itemCountLabel = isProductNotes ? "笔记" : (member ? "课程" : "免费课程");
   return `
 <div class="a-page-head">
   <div>
-    <span class="a-eyebrow">${member ? "Member Courses" : "Free Courses"}</span>
+    <span class="a-eyebrow">${eyebrowText}</span>
     <h1 data-copy="${titleKey}">${pageTitle}</h1>
     <p data-copy="${descKey}">${pageDesc}</p>
-    <p class="a-count">共 <b>${Number(member ? stats.member_courses : stats.free_courses) || 0}</b> 篇${
-      member ? "课程" : "免费课程"
-    } · 已发布 <b>${Number(member ? stats.member_courses_published : stats.free_courses_published) || 0}</b> 篇</p>
+    <p class="a-count">共 <b>${Number(isProductNotes ? stats.product_notes : (member ? stats.member_courses : stats.free_courses)) || 0}</b> 篇${itemCountLabel} · 已发布 <b>${Number(isProductNotes ? stats.product_notes_published : (member ? stats.member_courses_published : stats.free_courses_published)) || 0}</b> 篇</p>
   </div>
-  <button class="btn btn-primary btn-sm" type="button" data-new-content>${
-    member ? "新建图文实战课程" : "新建免费课程"
-  }</button>
+  <button class="btn btn-primary btn-sm" type="button" data-new-content>${newBtnText}</button>
 </div>
 <div class="a-toolbar">
   <input class="a-input" id="content-search" type="search" placeholder="搜索课程标题或 slug">
@@ -2633,12 +2733,14 @@ function adminContentBody(opts = {}) {
   <span class="a-hint">${
     member
       ? "阶段固定五选一，权限固定 VIP会员；草稿与下架不会出现在会员中心。"
-      : "栏目与专题可多选，权限固定免费公开；草稿与下架不会出现在前台。"
+      : isProductNotes
+        ? "权限固定 VIP会员；草稿与下架不会出现在公开页与会员中心。"
+        : "栏目与专题可多选，权限固定免费公开；草稿与下架不会出现在前台。"
   }</span>
 </div>
 
 ${
-  member
+  member || isProductNotes
     ? ""
     : `<div class="a-pick-bar">
   <span class="a-hint">首页精选：在列表「首页精选」列勾选，最多 ${HOME_PICKS_LIMIT} 篇，序号小的显示在前；全部取消则自动取四个栏目各最新 2 篇，不足时用最新文章补足。草稿与已下架文章不可选。</span>
@@ -3198,6 +3300,53 @@ const COPY_LABELS = {
   "public.home.roadmap.description": "首页 · 成长路线介绍",
   "public.home.roadmap.footnote": "首页 · 成长路线脚注",
   "public.home.roadmap.member_note": "首页 · 成长路线顶部会员权益说明",
+  "public.home.product_research.title": "首页 · 产品研究笔记标题",
+  "public.home.product_research.description": "首页 · 产品研究笔记介绍",
+  "public.home.product_research.cta": "首页 · 产品研究笔记按钮",
+  "public.product_research.kicker": "产品研究介绍页 · 顶部小标",
+  "public.product_research.title": "产品研究介绍页 · 主标题",
+  "public.product_research.subtitle": "产品研究介绍页 · 副标题",
+  "public.product_research.description": "产品研究介绍页 · 主介绍",
+  "public.product_research.hero_image": "产品研究介绍页 · 首屏图片地址",
+  "public.product_research.hero.tag1": "产品研究介绍页 · 首屏标签 1",
+  "public.product_research.hero.tag2": "产品研究介绍页 · 首屏标签 2",
+  "public.product_research.hero.tag3": "产品研究介绍页 · 首屏标签 3",
+  "public.product_research.hero.tag4": "产品研究介绍页 · 首屏标签 4",
+  "public.product_research.research.section.title": "产品研究介绍页 · 研究内容板块标题",
+  "public.product_research.research.section.desc": "产品研究介绍页 · 研究内容板块说明",
+  "public.product_research.research.card1.title": "产品研究介绍页 · 研究卡片 1 标题",
+  "public.product_research.research.card1.desc": "产品研究介绍页 · 研究卡片 1 说明",
+  "public.product_research.research.card2.title": "产品研究介绍页 · 研究卡片 2 标题",
+  "public.product_research.research.card2.desc": "产品研究介绍页 · 研究卡片 2 说明",
+  "public.product_research.research.card3.title": "产品研究介绍页 · 研究卡片 3 标题",
+  "public.product_research.research.card3.desc": "产品研究介绍页 · 研究卡片 3 说明",
+  "public.product_research.research.card4.title": "产品研究介绍页 · 研究卡片 4 标题",
+  "public.product_research.research.card4.desc": "产品研究介绍页 · 研究卡片 4 说明",
+  "public.product_research.research.card5.title": "产品研究介绍页 · 研究卡片 5 标题",
+  "public.product_research.research.card5.desc": "产品研究介绍页 · 研究卡片 5 说明",
+  "public.product_research.research.card6.title": "产品研究介绍页 · 研究卡片 6 标题",
+  "public.product_research.research.card6.desc": "产品研究介绍页 · 研究卡片 6 说明",
+  "public.product_research.value.section.title": "产品研究介绍页 · 会员价值板块标题",
+  "public.product_research.value.card1.title": "产品研究介绍页 · 会员价值 1 标题",
+  "public.product_research.value.card1.desc": "产品研究介绍页 · 会员价值 1 说明",
+  "public.product_research.value.card2.title": "产品研究介绍页 · 会员价值 2 标题",
+  "public.product_research.value.card2.desc": "产品研究介绍页 · 会员价值 2 说明",
+  "public.product_research.value.card3.title": "产品研究介绍页 · 会员价值 3 标题",
+  "public.product_research.value.card3.desc": "产品研究介绍页 · 会员价值 3 说明",
+  "public.product_research.value.card4.title": "产品研究介绍页 · 会员价值 4 标题",
+  "public.product_research.value.card4.desc": "产品研究介绍页 · 会员价值 4 说明",
+  "public.product_research.value.card5.title": "产品研究介绍页 · 会员价值 5 标题",
+  "public.product_research.value.card5.desc": "产品研究介绍页 · 会员价值 5 说明",
+  "public.product_research.value.card6.title": "产品研究介绍页 · 会员价值 6 标题",
+  "public.product_research.value.card6.desc": "产品研究介绍页 · 会员价值 6 说明",
+  "public.product_research.value.note": "产品研究介绍页 · 会员价值底部说明",
+  "public.product_research.notes.section.title": "产品研究介绍页 · 文章列表标题",
+  "public.product_research.notes.section.desc": "产品研究介绍页 · 文章列表说明",
+  "public.product_research.cta.login": "产品研究介绍页 · 登录会员按钮",
+  "public.product_research.cta.coaching": "产品研究介绍页 · 了解带教按钮",
+  "public.product_research.disclaimer": "产品研究介绍页 · 免责声明",
+  "public.product_research.notes.card.locked_label": "产品研究介绍页 · 卡片会员专享提示",
+  "public.product_research.notes.card.read_cta": "产品研究介绍页 · 卡片阅读按钮",
   "public.home.coaching.title": "首页 · 一对一带教标题",
   "public.home.coaching.description": "首页 · 一对一带教介绍",
   "public.home.coaching.compare.free.title": "首页 · 带教对比卡（自学）标题",
@@ -3372,6 +3521,7 @@ const COPY_LABELS = {
   "public.coaching.contact.courses": "一对一带教页 · 先看免费课程按钮",
   "member.nav.home": "会员导航 · 会员首页",
   "member.nav.courses": "会员导航 · 图文实战课程",
+  "member.nav.product-research": "会员导航 · 产品研究笔记",
   "member.nav.tools": "会员导航 · 网页工具库",
   "member.nav.resources": "会员导航 · 运营资料库",
   "member.nav.updates": "会员导航 · 更新内容",
@@ -3428,6 +3578,9 @@ const COPY_LABELS = {
   "member.side.logout": "会员侧栏 · 退出登录按钮",
   "member.side.contact": "会员侧栏 · 带教咨询联系方式",
   "member.topbar.title": "会员顶栏 · 页面标题",
+  "member.product_research.eyebrow": "会员产品研究页 · 顶部小标",
+  "member.product_research.title": "会员产品研究页 · 主标题",
+  "member.product_research.description": "会员产品研究页 · 主介绍",
   "member.home.hero.eyebrow": "会员首页 · Hero 副标签",
   "member.home.meta.normal": "会员首页 · 会员状态标签",
   "member.home.cta.stage1": "会员首页 · 阶段01 CTA按钮",
@@ -3530,7 +3683,9 @@ const COPY_GROUPS = [
   { title: "案例列表与详情", prefixes: ["public.cases."] },
   { title: "关于春哥页面", prefixes: ["public.about."] },
   { title: "一对一带教页面", prefixes: ["public.coaching."] },
+  { title: "产品研究介绍页", prefixes: ["public.product_research."] },
   { title: "会员中心通用壳", prefixes: ["member.side.", "member.topbar.", "member.app."] },
+  { title: "会员中心产品研究页", prefixes: ["member.product_research."] },
   { title: "会员中心导航", prefixes: ["member.nav."] },
   { title: "会员中心首页", prefixes: ["member.home."] },
   { title: "会员课程页面", prefixes: ["member.courses."] },
@@ -3602,6 +3757,8 @@ async function loadAdminCounts(env) {
       (SELECT COUNT(*) FROM contents WHERE content_scope = 'member_course' AND status = 'published') AS member_courses_published,
       (SELECT COUNT(*) FROM contents WHERE content_scope = 'free_course' AND status != 'deleted') AS free_courses,
       (SELECT COUNT(*) FROM contents WHERE content_scope = 'free_course' AND status = 'published') AS free_courses_published,
+      (SELECT COUNT(*) FROM contents WHERE content_scope = 'product_notes' AND status != 'deleted') AS product_notes,
+      (SELECT COUNT(*) FROM contents WHERE content_scope = 'product_notes' AND status = 'published') AS product_notes_published,
       (SELECT COUNT(*) FROM resources WHERE status != 'deleted') AS resources,
       (SELECT COUNT(*) FROM resources WHERE status = 'published') AS resources_published,
       (SELECT COUNT(*) FROM resources WHERE status != 'deleted' AND file_key IS NOT NULL) AS resource_files,
@@ -3628,6 +3785,7 @@ async function handleAdminPage(request, env, url, admin) {
     "/admin/members/": { title: "会员管理", active: "members", page: "members", body: adminMembersBody(stats) },
     "/admin/content/": { title: "图文实战课程", active: "content", page: "content", body: "" },
     "/admin/free-courses/": { title: "首页免费课程", active: "free-courses", page: "free-courses", body: "" },
+    "/admin/product-notes/": { title: "产品研究笔记", active: "product-notes", page: "product-notes", body: "" },
     "/admin/categories/": { title: "课程分类", active: "categories", page: "categories", body: adminCategoriesBody(stats) },
     "/admin/resources/": { title: "运营资料库", active: "resources", page: "resources", body: adminResourcesBody(stats) },
     "/admin/tools/": { title: "工具管理", active: "tools", page: "tools", body: adminToolsBody(stats) },
@@ -3649,6 +3807,15 @@ async function handleAdminPage(request, env, url, admin) {
       categories: await loadFreeCourseCategories(env),
       topics: await loadFreeCourseTopics(env),
       stats,
+    });
+  }
+  if (path === "/admin/product-notes/") {
+    pages[path].body = adminContentBody({
+      scope: PRODUCT_NOTES_SCOPE,
+      categories: [],
+      topics: [],
+      stats,
+      productNotes: true,
     });
   }
   const page = pages[path];
@@ -4121,6 +4288,141 @@ async function loadUpdateEntries(env, stages, items) {
   });
 }
 
+// ============================================================
+// 春哥的产品研究笔记 · 会员列表/详情渲染
+// ============================================================
+async function renderMemberProductNotesList(env, member) {
+  const rows = (
+    await env.DB.prepare(
+      `SELECT c.id, c.title, c.slug, c.excerpt, c.cover_image, c.published_at, c.updated_at, c.nav_category
+         FROM contents c
+        WHERE c.content_scope = ? AND c.status = 'published' AND c.access_level = 'member'
+        ORDER BY COALESCE(c.published_at, c.updated_at) DESC, c.id DESC
+        LIMIT 200`
+    )
+      .bind(PRODUCT_NOTES_SCOPE)
+      .all()
+  ).results || [];
+
+  const pnLock = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
+  const pnCover = (row, cls) =>
+    row.cover_image
+      ? `<div class="${cls}"><img src="${escapeHtml(row.cover_image)}" alt="${escapeHtml(row.title)}" loading="lazy"></div>`
+      : `<div class="${cls} pn-cover-empty"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg></div>`;
+  const pnTags = (row) => {
+    const nav = parseNoteNav(row.nav_category);
+    return [nav.market, nav.category]
+      .filter(Boolean)
+      .map((t) => `<span class="pn-chip">${escapeHtml(t)}</span>`)
+      .join("");
+  };
+
+  const [featured, ...restRows] = rows;
+  const featuredHref = featured ? `/member/app/product-research/${escapeHtml(featured.slug)}` : "";
+  const featuredHtml = featured
+    ? `<a class="pn-featured" href="${featuredHref}">
+    ${pnCover(featured, "pn-featured-media")}
+    <div class="pn-featured-body">
+      <div class="pn-meta-row">${pnTags(featured)}<span class="pn-date">${shortDate(featured.published_at || featured.updated_at)}</span></div>
+      <h2 class="pn-featured-title">${escapeHtml(featured.title)}</h2>
+      <p class="pn-featured-excerpt">${escapeHtml(featured.excerpt || "")}</p>
+      <div class="pn-featured-foot">
+        <span class="pn-lock">${pnLock}会员专享全文</span>
+        <span class="pn-read">阅读全文 →</span>
+      </div>
+    </div>
+  </a>`
+    : "";
+
+  const restHtml = restRows.length
+    ? `<div class="pn-grid">${restRows
+        .map(
+          (row) => `<a class="pn-card" href="/member/app/product-research/${escapeHtml(row.slug)}">
+    ${pnCover(row, "pn-card-cover")}
+    <div class="pn-card-body">
+      <div class="pn-meta-row">${pnTags(row)}<span class="pn-date">${shortDate(row.published_at || row.updated_at)}</span></div>
+      <h3 class="pn-card-title">${escapeHtml(row.title)}</h3>
+      <p class="pn-card-excerpt">${escapeHtml(row.excerpt || "")}</p>
+    </div>
+  </a>`
+        )
+        .join("")}</div>`
+    : "";
+
+  const cards = rows.length
+    ? `${featuredHtml}${restHtml}`
+    : `<div class="m-note"><span class="m-note-ico" aria-hidden="true">i</span><div><b>暂无已发布的研究笔记。</b>春哥会持续更新，发布后会出现在这里。</div></div>`;
+
+  const latestDate = rows.length ? shortDate(rows[0].published_at || rows[0].updated_at) : "";
+  const statsLine = rows.length
+    ? `<p class="pn-stats">共 ${rows.length} 篇 · 最近更新 ${latestDate}</p>`
+    : "";
+
+  return memberShell({
+    title: "产品研究笔记",
+    active: "product-research",
+    member,
+    body: `
+<div class="m-hero m-hero-compact">
+  <span class="m-eyebrow" data-copy="member.product_research.eyebrow">Member Only / 产品研究笔记</span>
+  <h1 data-copy="member.product_research.title">春哥的产品研究笔记</h1>
+  <p class="m-hero-lead" data-copy="member.product_research.description">我持续研究自己感兴趣、曾经考虑经营的海外产品方向，从市场需求、竞品分析到产品筛选与商业可行性判断，把真正有价值的研究成果分享给会员。我负责研究和筛选，你负责选择和执行。</p>
+  ${statsLine}
+</div>
+<section class="m-section">
+  ${cards}
+</section>`,
+  });
+}
+
+async function renderMemberProductNoteDetail(env, member, slug) {
+  const row = await env.DB.prepare(
+    `SELECT * FROM contents WHERE slug = ? AND content_scope = ? AND status = 'published' AND access_level = 'member'`
+  )
+    .bind(slug, PRODUCT_NOTES_SCOPE)
+    .first();
+
+  if (!row) {
+    return {
+      status: 404,
+      html: memberShell({
+        title: "研究笔记不存在",
+        active: "product-research",
+        member,
+        body: `<div class="m-note"><span class="m-note-ico" aria-hidden="true">!</span><div><b>研究笔记不存在或已下架。</b><p><a class="btn btn-ghost" href="/member/app/product-research/">返回研究笔记列表</a></p></div></div>`,
+      }),
+    };
+  }
+
+  const date = shortDate(row.published_at || row.updated_at);
+  const cover = row.cover_image
+    ? `<div class="pn-detail-cover"><img src="${escapeHtml(row.cover_image)}" alt="${escapeHtml(row.title)}"></div>`
+    : "";
+  const bodyHtml = row.content_format === "html" ? row.body : renderMarkdown(row.body);
+
+  return {
+    status: 200,
+    html: memberShell({
+      title: row.title,
+      active: "product-research",
+      member,
+      body: `
+<article class="pn-detail">
+  <nav class="pn-breadcrumb"><a href="/member/app/product-research/">← 返回研究笔记列表</a></nav>
+  <header class="pn-detail-head">
+    <span class="pn-detail-kicker">Member Only · ${date}</span>
+    <h1>${escapeHtml(row.title)}</h1>
+  </header>
+  ${cover}
+  <div class="prose pn-detail-body">${bodyHtml}</div>
+  <div class="pn-detail-foot">
+    <a class="btn btn-ghost" href="/member/app/product-research/">← 返回研究笔记列表</a>
+  </div>
+</article>`,
+    }),
+  };
+}
+
 async function renderMemberHome(env, request, member) {
   const { items } = await loadCourseData(env);
   const tools = await loadPublishedTools(env);
@@ -4129,6 +4431,14 @@ async function renderMemberHome(env, request, member) {
 
   // 会员中心只展示会员专属课程；测试/验收费课程与免费课程均不进入展示
   const memberItems = memberCourseItems(items);
+
+  // 产品研究笔记：仅统计已发布数量（草稿与下架不计入）
+  const productNotesRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM contents WHERE content_scope = ? AND status = 'published'"
+  )
+    .bind(PRODUCT_NOTES_SCOPE)
+    .first();
+  const productNotesCount = Number((productNotesRow && productNotesRow.cnt) || 0);
 
   // 最近更新：图文实战课程 + 运营资料库已发布内容，按真实更新时间倒序，首页最多 5 条，同一日期只显示一次
   const latest = (await loadUpdateEntries(env, stages, items)).slice(0, 5);
@@ -4231,7 +4541,7 @@ async function renderMemberHome(env, request, member) {
   <div class="m-hero-meta">
     <span>会员编号 <b>${escapeHtml(member.member_code)}</b></span>
     <span class="m-tag-ok"><span data-copy="member.home.meta.normal">正常 · </span><span class="m-vip-badge">VIP会员</span></span>
-    <span>会员课程 <b>${memberItems.length}</b> 门 · 运营资料 <b>${resourceCount}</b> 条</span>
+    <span>会员课程 <b>${memberItems.length}</b> 门 · 运营资料 <b>${resourceCount}</b> 条 · <a href="/member/app/product-research/" class="m-meta-link">产品研究笔记 <b>${productNotesCount}</b> 篇</a></span>
   </div>
   <div class="m-hero-actions">
     <a class="btn btn-primary" href="/member/app/courses/?stage=01" data-copy="member.home.cta.stage1">从阶段 01 开始</a>
@@ -5269,6 +5579,23 @@ async function handleMemberApp(request, env, ctx, url, session) {
 
   if (path === "/member/app/courses/") {
     return new Response(await renderCourseIndex(env, request, member), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS },
+    });
+  }
+
+  // 春哥的产品研究笔记：会员列表页
+  if (path === "/member/app/product-research/") {
+    return new Response(await renderMemberProductNotesList(env, member), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS },
+    });
+  }
+
+  // 春哥的产品研究笔记：会员详情页
+  const productNoteMatch = path.match(/^\/member\/app\/product-research\/([a-z0-9][a-z0-9-]*)\/?$/);
+  if (productNoteMatch) {
+    const page = await renderMemberProductNoteDetail(env, member, productNoteMatch[1]);
+    return new Response(page.html, {
+      status: page.status,
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS },
     });
   }
@@ -7126,11 +7453,14 @@ async function handleApi(request, env, ctx, url) {
       params.push(status);
     }
     const rows = await env.DB
-      .prepare(`SELECT * FROM members WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT 5000`)
+      .prepare(
+        `SELECT *, (SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.member_id = members.id) AS last_active_at
+           FROM members WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT 5000`
+      )
       .bind(...params)
       .all();
 
-    const header = ["会员编号", "会员姓名", "联系方式", "微信备注", "来源", "会员状态", "备注", "添加时间", "最近登录时间"];
+    const header = ["会员编号", "会员姓名", "联系方式", "微信备注", "来源", "会员状态", "备注", "添加时间", "最近活跃时间"];
     const statusMap = { active: "正常", paused: "已暂停", disabled: "已停用" };
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [header.map(esc).join(",")];
@@ -7138,7 +7468,8 @@ async function handleApi(request, env, ctx, url) {
       lines.push(
         [
           r.member_code, r.name, r.contact, r.wechat_note, r.source,
-          statusMap[r.status] || r.status, r.notes, r.created_at, r.last_login_at,
+          statusMap[r.status] || r.status, r.notes, formatBeijing(r.created_at),
+          formatBeijing([r.last_login_at || "", r.last_active_at || ""].sort().pop() || ""),
         ].map(esc).join(",")
       );
     }
@@ -7801,6 +8132,224 @@ async function handleApi(request, env, ctx, url) {
     });
 
     return json({ ok: true, slugs });
+  }
+
+  // ============================================================
+  // 春哥的产品研究笔记（会员专享）后台管理 API
+  // ============================================================
+  // 列表：只返回 content_scope='product_notes' 的内容
+  if (path === "/api/admin/product-notes" && method === "GET") {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+
+    const q = (url.searchParams.get("q") || "").trim();
+    const status = (url.searchParams.get("status") || "").trim();
+    const where = ["c.content_scope = ?"];
+    const params = [PRODUCT_NOTES_SCOPE];
+    if (q) {
+      where.push(`(${containsSql("c.title")} OR ${containsSql("c.slug")})`);
+      params.push(q, q);
+    }
+    if (["draft", "published", "archived"].includes(status)) {
+      where.push("c.status = ?");
+      params.push(status);
+    } else {
+      where.push("c.status != 'deleted'");
+    }
+    const rows = await env.DB.prepare(
+      `SELECT c.id, c.title, c.slug, c.category_id, c.nav_category, c.content_type, c.excerpt,
+              c.cover_image, c.access_level, c.content_scope, c.status, c.sort_order,
+              c.created_at, c.updated_at, c.published_at,
+              LENGTH(c.body) AS body_length
+         FROM contents c
+        WHERE ${where.join(" AND ")}
+        ORDER BY COALESCE(c.published_at, c.updated_at) DESC, c.id DESC
+        LIMIT 300`
+    )
+      .bind(...params)
+      .all();
+    return json({ ok: true, scope: PRODUCT_NOTES_SCOPE, items: rows.results || [] });
+  }
+
+  // 新建：scope 与 access_level 由服务端固定
+  if (path === "/api/admin/product-notes" && method === "POST") {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+    const body = await readJson(request);
+    if (!body) return fail(400, "invalid_body", "请求格式不正确。");
+
+    const input = normalizeContentInput({
+      ...body,
+      access_level: "member",
+      nav_category: "member",
+    });
+    if (input.error) return fail(400, input.error, input.message);
+
+    const finalSlug = await uniqueSlug(env.DB, "contents", input.slug || titleToSlug(input.title));
+    const now = nowIso();
+    const publishedAt = input.status === "published" ? now : null;
+    const navValue = noteNavValue(body.note_market, body.note_category) || "member";
+    const finalExcerpt = (input.excerpt || "").trim() ? input.excerpt : excerptFromBody(input.body);
+    const result = await env.DB.prepare(
+      `INSERT INTO contents (title, slug, category_id, content_type, nav_category, content_scope, content_format,
+                              excerpt, body, cover_image, access_level, status, sort_order,
+                              created_at, updated_at, published_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'member', ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        input.title,
+        finalSlug,
+        input.categoryId,
+        input.contentType,
+        navValue,
+        PRODUCT_NOTES_SCOPE,
+        input.contentFormat,
+        finalExcerpt,
+        input.body,
+        input.coverImage || null,
+        input.status,
+        input.sortOrder,
+        now,
+        now,
+        publishedAt
+      )
+      .run();
+
+    audit(ctx, env.DB, {
+      actorType: "admin",
+      actorId: auth.admin.id,
+      action: "product_notes.create",
+      detail: `${finalSlug} ${input.title}`,
+    });
+    return json({ ok: true, id: Number(result.meta.last_row_id), slug: finalSlug });
+  }
+
+  const productNoteMatch = path.match(/^\/api\/admin\/product-notes\/(\d+)$/);
+  if (productNoteMatch) {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+    const contentId = parseInt(productNoteMatch[1], 10);
+
+    if (method === "GET") {
+      const row = await env.DB.prepare("SELECT * FROM contents WHERE id = ? AND content_scope = ?")
+        .bind(contentId, PRODUCT_NOTES_SCOPE)
+        .first();
+      if (!row) return fail(404, "not_found", "文章不存在。");
+      // 把存储在同字段里的市场/品类标签拆出来，供后台表单回填
+      return json({ ok: true, item: { ...row, ...parseNoteNav(row.nav_category) } });
+    }
+
+    // 后台保存统一用 POST；同时兼容 PUT
+    if (method === "PUT" || method === "POST") {
+      const body = await readJson(request);
+      if (!body) return fail(400, "invalid_body", "请求格式不正确。");
+      const input = normalizeContentInput({ ...body, access_level: "member" });
+      if (input.error) return fail(400, input.error, input.message);
+
+      // 只允许同 scope 文章通过本接口读写
+      const existing = await env.DB.prepare("SELECT id, slug, published_at FROM contents WHERE id = ? AND content_scope = ?")
+        .bind(contentId, PRODUCT_NOTES_SCOPE)
+        .first();
+      if (!existing) return fail(404, "not_found", "文章不存在。");
+
+      // slug 唯一性（不能与其他文章冲突）
+      if (input.slug && input.slug !== existing.slug) {
+        const dup = await env.DB.prepare("SELECT id FROM contents WHERE slug = ? AND id <> ?").bind(input.slug, contentId).first();
+        if (dup) return fail(409, "slug_taken", "该访问路径（slug）已被占用，请换一个。");
+      }
+      const finalSlug = input.slug || existing.slug;
+
+      const now = nowIso();
+      const publishedAt = input.status === "published"
+        ? (existing.published_at || now)
+        : null;
+
+      const navValue = noteNavValue(body.note_market, body.note_category) || "member";
+      const finalExcerpt = (input.excerpt || "").trim() ? input.excerpt : excerptFromBody(input.body);
+      await env.DB.prepare(
+        `UPDATE contents SET title = ?, slug = ?, category_id = ?, content_type = ?, content_format = ?,
+                              excerpt = ?, body = ?, cover_image = ?, status = ?, sort_order = ?, nav_category = ?,
+                              updated_at = ?, published_at = ?
+                          WHERE id = ? AND content_scope = ?`
+      )
+        .bind(
+          input.title,
+          finalSlug,
+          input.categoryId,
+          input.contentType,
+          input.contentFormat,
+          finalExcerpt,
+          input.body,
+          input.coverImage || null,
+          input.status,
+          input.sortOrder,
+          navValue,
+          now,
+          publishedAt,
+          contentId,
+          PRODUCT_NOTES_SCOPE
+        )
+        .run();
+
+      audit(ctx, env.DB, {
+        actorType: "admin",
+        actorId: auth.admin.id,
+        action: "product_notes.update",
+        detail: `${finalSlug} ${input.title}`,
+      });
+      return json({ ok: true, id: contentId, slug: finalSlug });
+    }
+
+    if (method === "DELETE") {
+      await env.DB.prepare(
+        "UPDATE contents SET status = 'deleted', updated_at = ? WHERE id = ? AND content_scope = ?"
+      )
+        .bind(nowIso(), contentId, PRODUCT_NOTES_SCOPE)
+        .run();
+      audit(ctx, env.DB, {
+        actorType: "admin",
+        actorId: auth.admin.id,
+        action: "product_notes.delete",
+        detail: `id=${contentId}`,
+      });
+      return json({ ok: true });
+    }
+
+    return fail(405, "method_not_allowed", "不支持的请求方法。");
+  }
+
+  const productNoteStatusMatch = path.match(/^\/api\/admin\/product-notes\/(\d+)\/status$/);
+  if (productNoteStatusMatch && method === "POST") {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+    const contentId = parseInt(productNoteStatusMatch[1], 10);
+    const body = await readJson(request);
+    const status = body && body.status;
+    if (!["draft", "published", "archived"].includes(status)) {
+      return fail(400, "invalid_status", "内容状态不正确。");
+    }
+    const row = await env.DB.prepare(
+      "SELECT id, title, slug, published_at FROM contents WHERE id = ? AND content_scope = ?"
+    )
+      .bind(contentId, PRODUCT_NOTES_SCOPE)
+      .first();
+    if (!row) return fail(404, "not_found", "研究笔记不存在。");
+
+    const now = nowIso();
+    const publishedAt = status === "published" ? row.published_at || now : row.published_at || null;
+    await env.DB.prepare(
+      "UPDATE contents SET status = ?, updated_at = ?, published_at = ? WHERE id = ? AND content_scope = ?"
+    )
+      .bind(status, now, publishedAt, contentId, PRODUCT_NOTES_SCOPE)
+      .run();
+
+    audit(ctx, env.DB, {
+      actorType: "admin",
+      actorId: auth.admin.id,
+      action: "product_notes.status",
+      detail: `${row.slug} ${status}`,
+    });
+    return json({ ok: true, item: { id: contentId, status } });
   }
 
   const freeCourseMatch = path.match(/^\/api\/admin\/free-courses\/(\d+)$/);
@@ -10254,6 +10803,86 @@ async function renderRoadmapPage(request, env) {
   );
 }
 
+// 春哥的产品研究笔记 · 公开介绍页（仅返回公开字段，绝不返回会员正文）
+async function renderProductResearchPage(request, env) {
+  const partial = await fetchAssetText(env, request, "/partials/product-research.html");
+  if (!partial) {
+    return new Response("页面不存在", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...BASE_HEADERS } });
+  }
+
+  // 只读取公开字段：title, excerpt, cover_image, published_at
+  const rows = (
+    await env.DB.prepare(
+      `SELECT c.title, c.slug, c.excerpt, c.cover_image, c.published_at, c.nav_category
+         FROM contents c
+        WHERE c.content_scope = ? AND c.status = 'published' AND c.access_level = 'member'
+        ORDER BY COALESCE(c.published_at, c.updated_at) DESC, c.id DESC
+        LIMIT 12`
+    )
+      .bind(PRODUCT_NOTES_SCOPE)
+      .all()
+  ).results || [];
+
+  // 一次性读取自定义文案，避免在 map 循环里多次 await
+  const copy = await loadCopy(env);
+  const lockedLabel =
+    copy["public.product_research.notes.card.locked_label"] ||
+    COPY_DEFAULT["public.product_research.notes.card.locked_label"];
+  const readCta =
+    copy["public.product_research.notes.card.read_cta"] ||
+    COPY_DEFAULT["public.product_research.notes.card.read_cta"];
+
+  const lockIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
+
+  // 首屏图片：只使用后台「产品研究介绍页 · 首屏图片地址」配置，不再自动借用文章封面
+  const heroImage = (copy["public.product_research.hero_image"] || "").trim();
+  const heroMediaHtml = heroImage
+    ? `<div class="pr-hero-media reveal"><img src="${escapeHtml(heroImage)}" alt="春哥的产品研究笔记" loading="lazy"></div>`
+    : "";
+
+  const cardsHtml = rows.length
+    ? `<div class="pr-notes-grid">${rows
+        .map((row) => {
+          const date = shortDate(row.published_at || "");
+          const readHref = `/member/?next=${encodeURIComponent(`/member/app/product-research/${row.slug}/`)}`;
+          const cover = row.cover_image
+            ? `<div class="pr-notes-cover"><img src="${escapeHtml(row.cover_image)}" alt="${escapeHtml(row.title)}" loading="lazy"></div>`
+            : `<div class="pr-notes-cover pr-notes-cover-empty">${lockIcon}</div>`;
+          const nav = parseNoteNav(row.nav_category);
+          const chips = [nav.market, nav.category]
+            .filter(Boolean)
+            .map((t) => `<span class="pr-note-chip">${escapeHtml(t)}</span>`)
+            .join("");
+          return `<article class="pr-notes-card">
+    ${cover}
+    <div class="pr-notes-body">
+      <div class="pr-notes-meta-row">${chips}<span class="pr-notes-meta">${date}</span></div>
+      <h3>${escapeHtml(row.title)}</h3>
+      <p>${escapeHtml(row.excerpt || "")}</p>
+      <div class="pr-notes-foot">
+        <span class="pr-notes-lock">${lockIcon}<span>${escapeHtml(lockedLabel)}</span></span>
+        <a class="pr-notes-read" href="${readHref}">${escapeHtml(readCta)} →</a>
+      </div>
+    </div>
+  </article>`;
+        })
+        .join("")}</div>`
+    : `<div class="pr-notes-empty">春哥正在准备第一期研究笔记，发布后会第一时间出现在这里。</div>`;
+
+  let body = partial
+    .replace("<!--PR_HERO_MEDIA-->", () => heroMediaHtml)
+    .replace("<!--PR_NOTES_LIST-->", () => cardsHtml);
+  return new Response(
+    publicShell({
+      title: "春哥的产品研究笔记",
+      description: "春哥独立站会员专享：春哥持续研究自己感兴趣、曾经考虑经营的海外产品方向，从市场需求、竞品分析到产品筛选与商业可行性判断，把研究成果分享给会员。",
+      path: requestPath(request),
+      body,
+    }),
+    { headers: PUBLIC_HTML_HEADERS }
+  );
+}
+
 /** 静态知识文章：正文仍维护在原静态文件，页头页脚统一由 publicShell 渲染 */
 async function renderArticlePage(request, env, pathname) {
   const html = await fetchAssetText(env, request, pathname);
@@ -10272,6 +10901,27 @@ async function renderArticlePage(request, env, pathname) {
 const STATIC_ARTICLE_PATHS = new Set([]);
 
 /* ------------------------------------------------------------------ */
+/** 产品研究笔记的市场/品类标签：复用 nav_category 存储，格式 "市场|品类"（零 schema 变更） */
+function noteNavValue(market, category) {
+  const clean = (v) =>
+    String(v || "")
+      .replace(/[|\r\n]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 20);
+  const m = clean(market);
+  const c = clean(category);
+  return m || c ? `${m}|${c}` : "";
+}
+
+/** 解析产品研究笔记标签；历史数据 nav_category='member' 视为无标签 */
+function parseNoteNav(value) {
+  const raw = String(value || "");
+  if (!raw || raw === "member") return { market: "", category: "" };
+  const parts = raw.split("|");
+  return { market: (parts[0] || "").trim(), category: (parts[1] || "").trim() };
+}
+
 /* 入口                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -10341,6 +10991,10 @@ async function handleRequest(request, env, ctx, url) {
       // 独立站 0-1 实战规划（原首页 #roadmap 板块独立成页）
       if (url.pathname === "/roadmap" || url.pathname === "/roadmap/") {
         return await renderRoadmapPage(request, env);
+      }
+      // 春哥的产品研究笔记（公开介绍页，仅展示公开字段）
+      if (url.pathname === "/product-research" || url.pathname === "/product-research/") {
+        return await renderProductResearchPage(request, env);
       }
       // 静态知识文章统一套公共外壳（正文仍维护在各自静态文件）
       if (STATIC_ARTICLE_PATHS.has(url.pathname)) {
