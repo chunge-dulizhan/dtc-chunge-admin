@@ -1259,6 +1259,20 @@
   var importCommitBtn = document.getElementById("s-brand-import-commit");
   if (importCommitBtn) importCommitBtn.addEventListener("click", commitImport);
 
+  var addBrandBtn = document.getElementById("s-brand-add");
+  if (addBrandBtn) addBrandBtn.addEventListener("click", openNew);
+  document.querySelectorAll("[data-brand-add]").forEach(function (btn) {
+    btn.addEventListener("click", openNew);
+  });
+  if (dialog) {
+    dialog.querySelectorAll("[data-close]").forEach(function (btn) {
+      btn.addEventListener("click", function () { C.closeDialog(dialog); });
+    });
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) C.closeDialog(dialog);
+    });
+  }
+
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     C.setAlert(form, "");
