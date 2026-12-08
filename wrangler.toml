@@ -17,6 +17,10 @@ database_id = "9e47a6cc-a291-4a75-9cd8-cc1c959f49a9"
 [ai]
 binding = "AI"
 
+# 趋势采集数据源（公开 RSS/Atom，逗号或换行分隔，最多 10 个）
+[vars]
+TREND_RSS_FEEDS = "https://www.jewellerybusiness.com/feed/,https://news.google.com/rss/search?q=%E7%8F%A0%E5%AE%9D%E9%A6%96%E9%A5%B0&hl=zh-CN&gl=CN&ceid=CN:zh-Hans,https://news.google.com/rss/search?q=jewelry+trends&hl=en-US&gl=US&ceid=US:en"
+
 # AI 用量控制（可选，未配置时使用代码默认值）
 # 单会员每日 1000 Neurons；全站每日 7000 Neurons；每日 00:00 UTC 重置
 # [vars]
