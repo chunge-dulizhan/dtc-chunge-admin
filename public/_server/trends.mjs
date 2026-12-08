@@ -560,6 +560,10 @@ export function buildRelevanceTerms(conditions) {
           if (token.length >= 3) variants.add(token);
         }
       }
+      // 中英混输（如“jewellery珠宝”）时，额外补充英文词，避免整段关键词无法命中
+      for (const token of term.replace(/[\u3400-\u9fff]+/g, " ").split(/[^a-z0-9]+/)) {
+        if (token.length >= 3) variants.add(token);
+      }
       for (const variant of variants) {
         if (variant.length < 2) continue;
         const key = `${bucket}|${variant}`;
