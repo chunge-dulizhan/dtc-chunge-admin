@@ -37,6 +37,14 @@ import {
   orderResourceLibraryCategories,
 } from "./_config/resource-library.mjs";
 import { titleToSlug } from "./_config/pinyin.mjs";
+import {
+  handleSocialApi,
+  isSocialPage,
+  renderSocialPage,
+  socialPageScripts,
+  listSuspectedStaleReservations,
+  releaseSuspectedStaleReservation,
+} from "./_server/social-api.mjs";
 
 const MEMBER_COOKIE = "chunge_member";
 const ADMIN_COOKIE = "chunge_admin";
@@ -53,7 +61,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261203d";
+const ASSET_V = "20261207b";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";
@@ -1671,6 +1679,7 @@ const COPY_DEFAULT = {
   "public.coaching.contact.courses": "先看免费课程",
   // 会员中心导航
   "member.nav.home": "会员首页",
+  "member.nav.social": "社媒工作台",
   "member.nav.courses": "图文实战课程",
   "member.nav.product-research": "产品研究笔记",
   "member.nav.tools": "网页工具库",
@@ -2109,6 +2118,7 @@ const MEMBER_COURSE_TOOLS = {
 function memberNav(active) {
   const items = [
     ["home", "/member/app/", "会员首页"],
+    ["social", "/member/app/social/", "社媒工作台"],
     ["courses", "/member/app/courses/", "图文实战课程"],
     ["product-research", "/member/app/product-research/", "产品研究笔记"],
     ["tools", "/member/app/tools/", "网页工具库"],
@@ -2126,7 +2136,7 @@ function memberNav(active) {
 }
 
 
-function memberShell({ title, active, member, body }) {
+function memberShell({ title, active, member, body, styles = [], scripts = [] }) {
   const statusText = MEMBER_STATUS_TEXT[member.status] || "正常";
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -2139,6 +2149,7 @@ function memberShell({ title, active, member, body }) {
 <link rel="icon" href="/favicon.svg?v=20261201" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/style.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/css/member.css?v=${ASSET_V}">
+${(styles || []).map((href) => `<link rel="stylesheet" href="${href}?v=${ASSET_V}">`).join("\n")}
 </head>
 <body class="member-page">
 <div class="m-overlay" id="m-overlay"></div>
@@ -2190,6 +2201,7 @@ ${body}
 </div>
 <script src="/assets/js/member.js?v=${ASSET_V}" defer></script>
 <script src="/assets/js/lightbox.js?v=${ASSET_V}" defer></script>
+${(scripts || []).map((src) => `<script src="${src}?v=${ASSET_V}" defer></script>`).join("\n")}
 </body>
 </html>`;
 }
@@ -5571,6 +5583,22 @@ async function handleMemberApp(request, env, ctx, url, session) {
   const path = url.pathname;
   const member = session.member;
 
+  // 社媒内容策划工作台（第一阶段）
+  if (isSocialPage(path)) {
+    const page = renderSocialPage(path, member);
+    return new Response(
+      memberShell({
+        title: page.title,
+        active: "social",
+        member,
+        body: page.body,
+        styles: ["/assets/css/social.css"],
+        scripts: socialPageScripts(path),
+      }),
+      { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS } }
+    );
+  }
+
   if (path === "/member/app" || path === "/member/app/") {
     return new Response(await renderMemberHome(env, request, member), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS },
@@ -7157,6 +7185,18 @@ async function handleApi(request, env, ctx, url) {
     return json({ ok: true, member: session.member });
   }
 
+  // ---------- 会员私有业务：社媒内容策划工作台 ----------
+  if (path.startsWith("/api/member/social/")) {
+    const session = await getMemberSession(request, env);
+    if (session.state === "blocked") {
+      return fail(403, "member_disabled", MSG.memberDisabled, { "Set-Cookie": sessionCookie(MEMBER_COOKIE, "", 0) });
+    }
+    if (session.state !== "active") {
+      return fail(401, "not_logged_in", "请先输入会员访问码。");
+    }
+    return handleSocialApi(request, env, ctx, url, session, { json, fail, readJson, originAllowed });
+  }
+
   // ---------- 会员工具：每次计算都重新校验会员与工具状态 ----------
   const toolCalcMatch = path.match(/^\/api\/tools\/([a-z0-9][a-z0-9-]*)\/calc$/);
   if (toolCalcMatch) {
@@ -7262,6 +7302,51 @@ async function handleApi(request, env, ctx, url) {
     const auth = await requireAdmin(request, env);
     if (auth.error) return auth.error;
     return json({ ok: true, admin: auth.admin });
+  }
+
+  // ---------- 异常 AI 预留：查看与确认终止后释放 ----------
+  if (path === "/api/admin/social/ai/stale" && method === "GET") {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+    const data = await listSuspectedStaleReservations({
+      env,
+      limit: url.searchParams.get("limit"),
+    });
+    return json({ ok: true, ...data });
+  }
+
+  if (path === "/api/admin/social/ai/release" && method === "POST") {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+    if (!originAllowed(request)) return fail(403, "forbidden_origin", "请求来源不被允许。");
+    const body = await readJson(request);
+    const reservationId = Number(body && body.reservation_id);
+    if (!Number.isInteger(reservationId) || reservationId <= 0) {
+      return fail(400, "invalid_reservation_id", "请提供有效的预留 ID。");
+    }
+    if (!body || body.confirm_terminated !== true) {
+      return fail(400, "confirmation_required", "释放前必须确认原 AI 请求已经终止。");
+    }
+    const result = await releaseSuspectedStaleReservation({
+      env,
+      reservationId,
+      confirmTerminated: true,
+    });
+    if (!result.ok) {
+      if (result.error === "not_found") return fail(404, "not_found", "预留不存在。");
+      if (result.error === "invalid_status") {
+        return fail(409, "invalid_status", `当前状态为 ${result.status}，仅疑似失联预留可释放。`);
+      }
+      return fail(409, result.error || "release_failed", "释放失败，请刷新后重试。");
+    }
+    audit(ctx, env.DB, {
+      actorType: "admin",
+      actorId: auth.admin.id,
+      action: "social.ai.reservation.release",
+      detail: `reservation:${reservationId} neurons:${result.released_neurons}`,
+      ipHash: await ipHash(request, pepper),
+    });
+    return json({ ok: true, released_neurons: result.released_neurons });
   }
 
   if (path === "/api/admin/members" && method === "GET") {
@@ -11035,6 +11120,19 @@ async function handleRequest(request, env, ctx, url) {
         return Response.redirect(url.origin + "/member/app/", 308);
       }
 
+      // 社媒工作台：补齐末尾斜杠
+      if (
+        url.pathname === "/member/app/social" ||
+        url.pathname === "/member/app/social/products" ||
+        url.pathname === "/member/app/social/brands" ||
+        url.pathname === "/member/app/social/topics" ||
+        url.pathname === "/member/app/social/posts" ||
+        url.pathname === "/member/app/social/schedule" ||
+        url.pathname === "/member/app/social/trends"
+      ) {
+        return Response.redirect(url.origin + url.pathname + "/", 308);
+      }
+
       if (url.pathname.startsWith("/member/app/")) {
         const session = await getMemberSession(request, env);
         if (session.state === "blocked") {
@@ -11079,6 +11177,11 @@ async function handleRequest(request, env, ctx, url) {
       const attachmentMatch = url.pathname.match(/^\/courses\/([a-z0-9][a-z0-9-]*)\/attachment\/?$/);
       if (attachmentMatch) {
         return await handleContentAttachment(request, env, ctx, attachmentMatch[1]);
+      }
+
+      // 服务端模块与内部配置不对外提供静态访问
+      if (url.pathname.startsWith("/_server/") || url.pathname.startsWith("/_config/")) {
+        return new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...BASE_HEADERS } });
       }
 
       if (!env.ASSETS) return new Response("Not Found", { status: 404 });

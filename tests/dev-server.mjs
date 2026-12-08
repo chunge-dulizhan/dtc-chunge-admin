@@ -74,6 +74,109 @@ if (!multiAttachMigration.ok) {
   process.exit(1);
 }
 
+// 社媒内容策划工作台（第一阶段）：新增 social_* 表；幂等，不改动现有表
+const { runMigration: runSocialStudioMigration } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-studio-v1.mjs")).href
+);
+const socialStudioMigration = runSocialStudioMigration(db);
+if (!socialStudioMigration.ok) {
+  console.error("[dev-server] 社媒工作台迁移失败:", socialStudioMigration.errors);
+  process.exit(1);
+}
+
+// 社媒工作台第二阶段：补列 + 防重复唯一索引；幂等
+const { runMigrationV2: runSocialStudioV2 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-studio-v2.mjs")).href
+);
+const socialStudioV2 = runSocialStudioV2(db);
+if (!socialStudioV2.ok) {
+  console.error("[dev-server] 社媒工作台 V2 迁移失败:", socialStudioV2.errors);
+  process.exit(1);
+}
+
+// 社媒工作台第三阶段：排期表 + 内容分类/制作形式；幂等
+const { runMigrationV3: runSocialStudioV3 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-studio-v3.mjs")).href
+);
+const socialStudioV3 = runSocialStudioV3(db);
+if (!socialStudioV3.ok) {
+  console.error("[dev-server] 社媒工作台 V3 迁移失败:", socialStudioV3.errors);
+  process.exit(1);
+}
+
+// 第四阶段：移除固定提示词库；幂等，旧表存在时删除
+const { runMigrationSocialPromptsCleanupV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-prompts-cleanup-v1.mjs")).href
+);
+const socialPromptsCleanup = runMigrationSocialPromptsCleanupV1(db);
+if (!socialPromptsCleanup.ok) {
+  console.error("[dev-server] 提示词库清理迁移失败:", socialPromptsCleanup.errors);
+  process.exit(1);
+}
+
+// 品牌全案 P1：品牌表 + 产品 brand_id；幂等
+const { runMigrationBrandV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-brand-v1.mjs")).href
+);
+const socialBrandV1 = runMigrationBrandV1(db);
+if (!socialBrandV1.ok) {
+  console.error("[dev-server] 品牌全案迁移失败:", socialBrandV1.errors);
+  process.exit(1);
+}
+
+// Brand DNA V1：品牌知识档案 + 来源表；幂等，不改动旧品牌表
+const { runMigrationBrandDnaV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-brand-dna-v1.mjs")).href
+);
+const socialBrandDnaV1 = runMigrationBrandDnaV1(db);
+if (!socialBrandDnaV1.ok) {
+  console.error("[dev-server] Brand DNA 迁移失败:", socialBrandDnaV1.errors);
+  process.exit(1);
+}
+
+// 产品事实字段：系列/材料/工艺/尺寸/重量；幂等
+const { runMigrationProductFactsV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-products-facts-v1.mjs")).href
+);
+const productFactsV1 = runMigrationProductFactsV1(db);
+if (!productFactsV1.ok) {
+  console.error("[dev-server] 产品事实字段迁移失败:", productFactsV1.errors);
+  process.exit(1);
+}
+
+// Brand DNA V2：12 模块数据迁移；幂等，迁移前备份
+const { runMigrationBrandDnaV2 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-brand-dna-v2.mjs")).href
+);
+const socialBrandDnaV2 = runMigrationBrandDnaV2(db);
+if (!socialBrandDnaV2.ok) {
+  console.error("[dev-server] Brand DNA V2 迁移失败:", socialBrandDnaV2.errors);
+  process.exit(1);
+}
+
+// 第四阶段第二部分：市场趋势情报表（采集条件/趋势记录/采集日志）；幂等
+const { runMigrationSocialTrendsV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-trends-v1.mjs")).href
+);
+const socialTrendsV1 = runMigrationSocialTrendsV1(db);
+if (!socialTrendsV1.ok) {
+  console.error("[dev-server] 市场趋势情报迁移失败:", socialTrendsV1.errors);
+  process.exit(1);
+}
+
+// 第四阶段第三部分：AI 用量 / 趋势分析 / 选题趋势关联表；幂等
+const { runMigrationAiTrendsV1 } = await import(
+  pathToFileURL(join(root, "db", "migrate-ai-trends-v1.mjs")).href
+);
+const aiTrendsV1 = runMigrationAiTrendsV1(db);
+if (!aiTrendsV1.ok) {
+  console.error("[dev-server] AI 趋势分析迁移失败:", aiTrendsV1.errors);
+  process.exit(1);
+}
+
+// 本地 AI 模拟绑定：仅用于本地浏览器验收，生产使用 wrangler.toml 的 [ai] 绑定
+const { createMockAi } = await import(pathToFileURL(join(root, "tests", "mock-ai.mjs")).href);
+
 function makeD1(handle) {
   return {
     prepare(sql) {
@@ -187,6 +290,13 @@ const env = {
   R2: mockR2,
   CODE_PEPPER: process.env.CODE_PEPPER || "local-dev-pepper-change-me",
   ADMIN_SETUP_TOKEN: process.env.ADMIN_SETUP_TOKEN || "",
+  // 本地验收可选的趋势采集配置（生产通过环境变量/Secrets 注入）
+  TREND_RSS_FEEDS: process.env.TREND_RSS_FEEDS || "",
+  TREND_ALLOW_LOCAL_METADATA: process.env.TREND_ALLOW_LOCAL_METADATA || "",
+  // 本地 Workers AI 模拟（仅本地；生产由 Cloudflare AI 绑定提供）
+  AI: createMockAi(),
+  AI_MEMBER_DAILY_NEURONS: process.env.AI_MEMBER_DAILY_NEURONS || "",
+  AI_SITE_DAILY_NEURONS: process.env.AI_SITE_DAILY_NEURONS || "",
 };
 
 const worker = (await import(pathToFileURL(join(publicDir, "_worker.js")).href)).default;

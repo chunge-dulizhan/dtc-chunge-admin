@@ -576,9 +576,55 @@
     load(false);
   }
 
+  // 把任意颜色写法统一成浏览器计算后的 rgb，便于比较
+  function normalizedColor(color) {
+    if (!color) return "";
+    var probe = document.createElement("span");
+    probe.style.color = color;
+    probe.style.display = "none";
+    document.body.appendChild(probe);
+    var rgb = window.getComputedStyle(probe).color;
+    document.body.removeChild(probe);
+    return rgb;
+  }
+
+  // 光标所在位置的实际文字颜色（用于光标落在强调色文字中的场景）
+  function caretColor() {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return "";
+    var node = sel.anchorNode;
+    var el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    return el ? window.getComputedStyle(el).color : "";
+  }
+
+  // 强调色开关：已是指定强调色时再次点击恢复正文默认色
+  function toggleForeColor(val) {
+    var target = normalizedColor(val);
+    var current = "";
+    try {
+      current = String(document.queryCommandValue("foreColor") || "");
+    } catch (err) {
+      current = "";
+    }
+    var caret = caretColor();
+    var applied = (current && normalizedColor(current) === target) || (caret && normalizedColor(caret) === target);
+    if (applied) {
+      var editor = document.activeElement;
+      if (!editor || !editor.isContentEditable) editor = document.querySelector(".a-rt-editor");
+      var base = editor ? window.getComputedStyle(editor).color : "";
+      document.execCommand("foreColor", false, base || null);
+      return;
+    }
+    document.execCommand("foreColor", false, val);
+  }
+
   function runRtCommand(btn) {
     var cmd = btn.getAttribute("data-cmd");
     var val = btn.getAttribute("data-val") || null;
+    if (cmd === "foreColor" && val) {
+      toggleForeColor(val);
+      return;
+    }
     if (cmd === "createLink") {
       var url = window.prompt("输入链接地址（http/https）：", "https://");
       if (url) document.execCommand("createLink", false, url);
@@ -1101,10 +1147,22 @@
     var cd = e.clipboardData;
     if (!cd) return;
 
-    // 粘贴目标若是普通输入框（标题、slug 等），非表格内容交给浏览器默认处理
     var target = e.target;
     if (target && target.nodeType === 3) target = target.parentNode;
-    var inFormField = !!(target && target.closest && target.closest("input, textarea, select"));
+
+    // 1) 焦点在普通表单控件（标题、slug 等）里 → 一律交给浏览器默认粘贴，
+    //    避免把内容插入正文并把焦点从输入框拉回编辑区
+    var active = document.activeElement;
+    if (active && active.closest && active.closest("input, textarea, select")) return;
+
+    // 2) 只接管粘贴目标确实位于正文编辑器内的场景
+    var editor = target && target.closest ? target.closest(RICH_EDITOR_SELECTOR) : null;
+    if (!editor) return;
+
+    // 3) 光标不在该编辑器内时不接管，否则会把粘贴内容插到旧的正文光标位置
+    var sel = window.getSelection && window.getSelection();
+    var anchor = sel && sel.rangeCount > 0 ? sel.anchorNode : null;
+    if (!anchor || !editor.contains(anchor)) return;
 
     var items = cd.items || [];
     var htmlItem = null;
@@ -1114,21 +1172,10 @@
     var clipHtml = htmlItem ? (cd.getData("text/html") || "") : "";
     var hasTable = !!clipHtml && /<table[\s>]/i.test(clipHtml);
 
-    // 定位目标编辑器：粘贴事件目标 → 当前光标 → 最近聚焦过的富文本编辑器（含对话框内正文区）
-    var editor = resolvePasteEditor(target);
-    if (!editor) return;
-    // 输入框内粘贴且不是表格 → 让浏览器默认粘贴到输入框
-    if (inFormField && !hasTable) return;
-
-    var sel = window.getSelection && window.getSelection();
-    var anchor = sel && sel.rangeCount > 0 ? sel.anchorNode : null;
-
-    // 保存光标（仅在光标确实位于该编辑器内时）
+    // 保存光标（已确认位于该编辑器内）
     savedEditor = editor;
     savedRange = null;
-    if (anchor && editor.contains(anchor)) {
-      try { savedRange = sel.getRangeAt(0).cloneRange(); } catch (err) { savedRange = null; }
-    }
+    try { savedRange = sel.getRangeAt(0).cloneRange(); } catch (err) { savedRange = null; }
 
     // 优先级 1：HTML 表格粘贴（从 Excel/Word/网页来的 text/html）
     if (hasTable) {
@@ -1219,32 +1266,6 @@
   var lastFocusedEditor = null;
 
   var RICH_EDITOR_SELECTOR = '.a-rt-editor, [contenteditable="true"]';
-
-  // 解析粘贴目标编辑器：事件目标 → 当前选区 → 最近聚焦过的编辑器 → 打开的对话框内可见编辑器
-  function resolvePasteEditor(target) {
-    if (target && target.closest) {
-      var byTarget = target.closest(RICH_EDITOR_SELECTOR);
-      if (byTarget) return byTarget;
-    }
-    var sel = window.getSelection && window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      var node = sel.anchorNode;
-      var el = node && (node.nodeType === 3 ? node.parentNode : node);
-      var bySelection = el && el.closest ? el.closest(RICH_EDITOR_SELECTOR) : null;
-      if (bySelection) return bySelection;
-    }
-    if (lastFocusedEditor && document.contains(lastFocusedEditor) && lastFocusedEditor.offsetParent !== null) {
-      return lastFocusedEditor;
-    }
-    var openDialog = document.querySelector("dialog[open]");
-    if (openDialog) {
-      var editors = openDialog.querySelectorAll(RICH_EDITOR_SELECTOR);
-      for (var i = 0; i < editors.length; i++) {
-        if (editors[i].offsetParent !== null) return editors[i];
-      }
-    }
-    return null;
-  }
 
   // 跟踪最近聚焦的富文本编辑器（对话框内可能先聚焦标题框，再粘贴到正文）
   document.addEventListener("focusin", function (e) {

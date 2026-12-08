@@ -11,6 +11,18 @@ binding = "DB"
 database_name = "chunge-db"
 database_id = "9e47a6cc-a291-4a75-9cd8-cc1c959f49a9"
 
+# Cloudflare Workers AI 绑定（第四阶段第三部分）
+# 默认模型：@cf/ibm-granite/granite-4.0-h-micro
+# 深度分析：@cf/mistralai/mistral-small-3.1-24b-instruct
+[ai]
+binding = "AI"
+
+# AI 用量控制（可选，未配置时使用代码默认值）
+# 单会员每日 1000 Neurons；全站每日 7000 Neurons；每日 00:00 UTC 重置
+# [vars]
+# AI_MEMBER_DAILY_NEURONS = "1000"
+# AI_SITE_DAILY_NEURONS = "7000"
+
 # R2 私有文件存储（可选：需要在 Cloudflare 控制台先创建桶 chunge-private-files，
 # 然后把下面这段取消注释。未配置时网站其他功能不受影响，仅会员文件上传/下载不可用。）
 [[r2_buckets]]
