@@ -19,7 +19,7 @@ binding = "AI"
 
 # 趋势采集数据源（公开 RSS/Atom，逗号或换行分隔，最多 10 个）
 [vars]
-TREND_RSS_FEEDS = "https://www.jewellerybusiness.com/feed/"
+TREND_RSS_FEEDS = "https://www.jewellerybusiness.com/feed/,https://www.jewellermagazine.com/rss/jeweller.xml,https://www.jewellermagazine.com/rss/jewellery-trends.xml,https://www.jewellermagazine.com/rss/jewellery-business.xml,https://www.vogue.com/feed/rss,https://fashionista.com/.rss/feed/28e21eb8-20ac-4617-a448-e845081591ca.xml"
 
 # AI 用量控制（可选，未配置时使用代码默认值）
 # 单会员每日 1000 Neurons；全站每日 7000 Neurons；每日 00:00 UTC 重置
