@@ -61,7 +61,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261208d";
+const ASSET_V = "20261208e";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";

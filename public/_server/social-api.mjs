@@ -1909,7 +1909,9 @@ function productsBody() {
       <div class="s-docx-row">
         <label class="btn btn-ghost btn-sm" for="s-product-docx">从 Word 导入</label>
         <input type="file" id="s-product-docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
-        <span class="s-docx-hint" id="s-product-docx-status">支持 .docx，自动识别「产品名称：」等字段，文件仅在浏览器本地解析。</span>
+        <label class="btn btn-ghost btn-sm" for="s-product-json">导入 JSON</label>
+        <input type="file" id="s-product-json" accept=".json,application/json" hidden>
+        <span class="s-docx-hint" id="s-product-docx-status">支持 .docx / .json，自动识别「产品名称：」等字段，文件仅在浏览器本地解析。</span>
       </div>
       <div class="s-field-grid">
         <label class="s-field s-span-2"><span>产品名称 *</span><input name="title" maxlength="120" required placeholder="例如：便携式宠物饮水杯"></label>

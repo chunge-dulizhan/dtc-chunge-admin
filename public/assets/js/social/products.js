@@ -22,6 +22,7 @@
   var toVideoEl = document.getElementById("s-product-to-video");
   var docxInput = document.getElementById("s-product-docx");
   var docxStatusEl = document.getElementById("s-product-docx-status");
+  var jsonInput = document.getElementById("s-product-json");
   var DOCX_HINT = "支持 .docx，自动识别「产品名称：」等字段，文件仅在浏览器本地解析。";
   if (!listEl || !form || !dialog) return;
 
@@ -344,6 +345,85 @@
       var file = docxInput.files && docxInput.files[0];
       docxInput.value = "";
       if (file) importDocx(file);
+    });
+  }
+
+  // ---- JSON 导入：解析产品对象并填入表单，不上传服务器 ----
+  var JSON_FIELDS = ["title", "category", "series", "materials", "crafts", "dimensions", "weight", "price", "currency", "product_url", "target_market", "target_customer", "target_audience", "keywords", "selling_points", "description", "notes"];
+  var JSON_MAX_BYTES = 512 * 1024;
+
+  function jsonValueText(value) {
+    if (value == null) return "";
+    if (Array.isArray(value)) {
+      return value.map(function (v) { return String(v).trim(); }).filter(Boolean).join(", ");
+    }
+    if (typeof value === "object") return "";
+    return String(value).trim();
+  }
+
+  function importJson(file) {
+    if (!/\.json$/i.test(file.name)) {
+      setDocxStatus("请选择 .json 文件", true);
+      C.toast("请选择 .json 文件", true);
+      return;
+    }
+    if (file.size > JSON_MAX_BYTES) {
+      setDocxStatus("JSON 文件超过 512KB，请精简后再导入", true);
+      C.toast("JSON 文件超过 512KB，请精简后再导入", true);
+      return;
+    }
+    setDocxStatus("正在解析 JSON 文件…");
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try {
+        data = JSON.parse(String(reader.result || ""));
+      } catch (err) {
+        setDocxStatus("JSON 格式不正确，请检查文件内容", true);
+        C.toast("JSON 格式不正确，请检查文件内容", true);
+        return;
+      }
+      var item = data && typeof data === "object" && !Array.isArray(data) && data.item && typeof data.item === "object" ? data.item : data;
+      if (Array.isArray(item)) item = item[0];
+      if (!item || typeof item !== "object") {
+        setDocxStatus("JSON 中未找到产品对象，请检查文件结构", true);
+        C.toast("JSON 中未找到产品对象，请检查文件结构", true);
+        return;
+      }
+      var count = 0;
+      JSON_FIELDS.forEach(function (name) {
+        var el = form.elements[name];
+        var value = jsonValueText(item[name]);
+        if (!el || !value) return;
+        el.value = value;
+        count++;
+      });
+      if (brandSelect && item.brand_id != null) {
+        var wanted = String(item.brand_id);
+        var exists = Array.prototype.some.call(brandSelect.options, function (opt) { return opt.value === wanted; });
+        if (exists) brandSelect.value = wanted;
+      }
+      if (!count) {
+        setDocxStatus("JSON 中没有可识别的产品字段，请检查字段名", true);
+        C.toast("JSON 中没有可识别的产品字段，请检查字段名", true);
+        return;
+      }
+      var msg = "已填入 " + count + " 个字段，请核对后保存";
+      setDocxStatus(msg);
+      C.toast(msg);
+    };
+    reader.onerror = function () {
+      setDocxStatus("读取文件失败，请重试", true);
+      C.toast("读取文件失败，请重试", true);
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  if (jsonInput) {
+    jsonInput.addEventListener("change", function () {
+      var file = jsonInput.files && jsonInput.files[0];
+      jsonInput.value = "";
+      if (file) importJson(file);
     });
   }
 
