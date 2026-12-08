@@ -125,12 +125,23 @@ export function runMigrationV3(db) {
       );
     `);
     ensureColumn(db, "social_post_schedules", "publish_note", "publish_note TEXT", applied);
+    // 发布效果记录：播放/点赞/评论/分享/收藏/涨粉 + 表现标签（只补列，不改动已有数据）
+    ensureColumn(db, "social_post_schedules", "views", "views INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "likes", "likes INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "comments", "comments INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "shares", "shares INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "saves", "saves INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "new_followers", "new_followers INTEGER NOT NULL DEFAULT 0", applied);
+    ensureColumn(db, "social_post_schedules", "performance", "performance TEXT NOT NULL DEFAULT ''", applied);
 
     const addedTopicCategory = ensureColumn(db, "social_topics", "content_category", "content_category TEXT", applied);
     const addedTopicFormat = ensureColumn(db, "social_topics", "content_format", "content_format TEXT", applied);
     const addedPostCategory = ensureColumn(db, "social_posts", "content_category", "content_category TEXT", applied);
     const addedPostFormat = ensureColumn(db, "social_posts", "content_format", "content_format TEXT", applied);
-    void addedTopicCategory; void addedTopicFormat; void addedPostCategory; void addedPostFormat;
+    // 中文对照：英文标题/正文对应的中文翻译（选填，只补列，不改动已有数据）
+    const addedPostTitleZh = ensureColumn(db, "social_posts", "title_zh", "title_zh TEXT NOT NULL DEFAULT ''", applied);
+    const addedPostCaptionZh = ensureColumn(db, "social_posts", "caption_zh", "caption_zh TEXT NOT NULL DEFAULT ''", applied);
+    void addedTopicCategory; void addedTopicFormat; void addedPostCategory; void addedPostFormat; void addedPostTitleZh; void addedPostCaptionZh;
 
     const topicFormats = db
       .prepare(

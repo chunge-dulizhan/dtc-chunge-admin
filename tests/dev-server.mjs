@@ -104,6 +104,16 @@ if (!socialStudioV3.ok) {
   process.exit(1);
 }
 
+// 社媒工作台第四阶段：目标市场时区 + UTC 排期时刻；幂等，精确回填历史行
+const { runMigrationV4: runSocialStudioV4 } = await import(
+  pathToFileURL(join(root, "db", "migrate-social-studio-v4.mjs")).href
+);
+const socialStudioV4 = runSocialStudioV4(db);
+if (!socialStudioV4.ok) {
+  console.error("[dev-server] 社媒工作台 V4 迁移失败:", socialStudioV4.errors);
+  process.exit(1);
+}
+
 // 第四阶段：移除固定提示词库；幂等，旧表存在时删除
 const { runMigrationSocialPromptsCleanupV1 } = await import(
   pathToFileURL(join(root, "db", "migrate-social-prompts-cleanup-v1.mjs")).href

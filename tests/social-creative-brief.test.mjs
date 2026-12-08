@@ -388,14 +388,11 @@ console.log("\n=== 8. 页面入口 ===");
 {
   for (const path of ["/member/app/social/topics/", "/member/app/social/posts/", "/member/app/social/products/"]) {
     const page = await call(path, { token: tokenA });
-    assert.equal(page.status, 200);
-    assert.match(page.text, /social\/brief\.js/);
-    assert.match(page.text, /整理图片资料/);
-    assert.match(page.text, /整理视频资料/);
+    assert.equal(page.status, 308);
   }
   const promptsPage = await call("/member/app/social/prompts/", { token: tokenA });
   assert.equal(promptsPage.status, 404);
-  ok("选题、文案、产品页均有资料整理入口，旧提示词页面已移除");
+  ok("选题、文案、产品入口已重定向到工作台，旧提示词页面已移除");
 }
 
 console.log(`\n全部通过：${passed} 项\n`);

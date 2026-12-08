@@ -10,7 +10,7 @@
 
 import { resolveDnaKey } from "./brand-dna.mjs";
 
-export const TREND_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "pinterest", "x", "other"];
+export const TREND_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "pinterest", "x", "threads", "reddit"];
 export const TREND_PLATFORM_LABELS = {
   instagram: "Instagram",
   facebook: "Facebook",
@@ -18,6 +18,8 @@ export const TREND_PLATFORM_LABELS = {
   youtube: "YouTube",
   pinterest: "Pinterest",
   x: "X / Twitter",
+  threads: "Threads",
+  reddit: "Reddit",
   other: "其他",
 };
 export const TREND_VISIBILITIES = ["shared", "private"];
@@ -328,6 +330,8 @@ export function detectPlatform(rawUrl) {
   if (host.includes("youtube.com") || host.includes("youtu.be")) return "youtube";
   if (host.includes("pinterest.")) return "pinterest";
   if (host === "x.com" || host.includes("twitter.com")) return "x";
+  if (host.includes("threads.")) return "threads";
+  if (host.includes("reddit.com")) return "reddit";
   return "other";
 }
 
@@ -439,12 +443,26 @@ export async function fetchPublicMetadata(rawUrl, options = {}) {
     const siteName = metaContent(html, [
       /<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i,
     ]).slice(0, 80);
+    // 封面图：优先 og:image，其次 twitter:image；相对地址按页面地址补全
+    let coverImage = metaContent(html, [
+      /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    ]).slice(0, 500);
+    if (coverImage) {
+      try {
+        coverImage = new URL(coverImage, normalized.url).href.slice(0, 500);
+      } catch {
+        coverImage = "";
+      }
+    }
     return {
       ok: true,
       title,
       summary,
       published_at: published,
       site_name: siteName,
+      cover_image: coverImage,
       hashtags: extractHashtags(title, summary),
       final_url: normalized.url,
       platform: detectPlatform(normalized.url),
@@ -766,6 +784,16 @@ export function freshnessStatus(dateValue, now = new Date()) {
 
 export function trendDto(row, options = {}) {
   const shared = options.shared === true;
+  // 手动收藏的附加信息（Hook 类型、封面图）保存在 raw_json，不额外占表字段
+  let rawExtra = {};
+  if (row.raw_json) {
+    try {
+      const parsed = typeof row.raw_json === "string" ? JSON.parse(row.raw_json) : row.raw_json;
+      if (parsed && typeof parsed === "object") rawExtra = parsed;
+    } catch {
+      rawExtra = {};
+    }
+  }
   const base = {
     id: row.id,
     source_type: row.source_type,
@@ -785,6 +813,8 @@ export function trendDto(row, options = {}) {
       }
     })(),
     content_format: row.content_format || "other",
+    hook: typeof rawExtra.hook === "string" ? rawExtra.hook : "",
+    cover_image: typeof rawExtra.cover_image === "string" ? rawExtra.cover_image : "",
     published_at: row.published_at || "",
     collected_at: row.collected_at || "",
     note: row.note || "",

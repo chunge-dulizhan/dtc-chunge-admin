@@ -27,10 +27,12 @@ const PEPPER = "test-pepper";
 const { runMigration: runV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v1.mjs")).href);
 const { runMigrationV2: runV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v2.mjs")).href);
 const { runMigrationV3: runV3 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v3.mjs")).href);
+const { runMigrationV4: runV4 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v4.mjs")).href);
 const { runMigrationBrandV1: runBrandV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-v1.mjs")).href);
 const { runMigrationBrandDnaV1: runBrandDnaV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v1.mjs")).href);
 const { runMigrationBrandDnaV2: runBrandDnaV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v2.mjs")).href);
 const { runMigrationProductFactsV1: runProductFactsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-products-facts-v1.mjs")).href);
+const { runMigrationSocialTrendsV1: runTrendsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-trends-v1.mjs")).href);
 const { runMigrationSocialPromptsCleanupV1: runPromptsCleanupV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-prompts-cleanup-v1.mjs")).href);
 const worker = (await import(pathToFileURL(join(root, "public", "_worker.js")).href)).default;
 
@@ -80,10 +82,12 @@ assert.equal(v2again.ok, true);
 assert.equal(v2again.applied.length, 0);
 assert.equal(v2again.deduped, 0);
 assert.equal(runV3(rawDb).ok, true, "v3 迁移应成功");
+assert.equal(runV4(rawDb).ok, true, "v4 迁移应成功");
 assert.equal(runBrandV1(rawDb).ok, true, "品牌迁移应成功");
 assert.equal(runBrandDnaV1(rawDb).ok, true, "Brand DNA 迁移应成功");
 assert.equal(runProductFactsV1(rawDb).ok, true, "产品事实迁移应成功");
 assert.equal(runBrandDnaV2(rawDb).ok, true, "Brand DNA V2 迁移应成功");
+assert.equal(runTrendsV1(rawDb).ok, true, "趋势/收藏迁移应成功");
 const cleanup = runPromptsCleanupV1(rawDb);
 assert.equal(cleanup.ok, true, "提示词表清理迁移应成功");
 assert.equal(cleanup.skipped, false, "提示词表应被实际清理");
@@ -435,25 +439,21 @@ console.log("\n=== 9. 双会员隔离 ===");
 console.log("\n=== 10. 统计与页面 ===");
 {
   const summary = await call("/api/member/social/summary", { token: tokenA });
-  assert.equal(summary.json.stats.drafts >= 1, true);
+  assert.equal(typeof summary.json.stats.planned, "number");
+  assert.equal(Array.isArray(summary.json.upcoming), true);
+  assert.equal(Array.isArray(summary.json.recent_cases), true);
   assert.equal("prompts" in summary.json.stats, false);
-  assert.equal(summary.json.recent_posts.length >= 1, true);
-  ok("工作台统计包含草稿与最近文案，不再包含提示词统计");
+  ok("工作台统计改为品牌/收藏/排期口径，不再包含提示词统计");
 
   const page = await call("/member/app/social/posts/", { token: tokenA });
-  assert.equal(page.status, 200);
-  assert.match(page.text, /平台文案/);
-  assert.match(page.text, /social\/posts\.js/);
-  assert.match(page.text, /social\/brief\.js/);
-  assert.doesNotMatch(page.text, /提示词库/);
+  assert.equal(page.status, 308);
   const topicsPage = await call("/member/app/social/topics/", { token: tokenA });
-  assert.match(topicsPage.text, /social\/brief\.js/);
-  assert.match(topicsPage.text, /整理图片资料/);
+  assert.equal(topicsPage.status, 308);
   const promptsPage = await call("/member/app/social/prompts/", { token: tokenA });
   assert.equal(promptsPage.status, 404);
   const legacyApi = await call("/api/member/social/prompts?kind=image", { token: tokenA });
   assert.equal(legacyApi.status, 404);
-  ok("平台文案 / 选题页加载资料整理入口，旧提示词页面与接口已移除");
+  ok("旧文案/选题入口重定向到工作台，旧提示词页面与接口已移除");
 }
 
 console.log(`\n全部通过：${passed} 项\n`);

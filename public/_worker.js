@@ -61,7 +61,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261208f";
+const ASSET_V = "20261209b";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";
@@ -1679,7 +1679,7 @@ const COPY_DEFAULT = {
   "public.coaching.contact.courses": "先看免费课程",
   // 会员中心导航
   "member.nav.home": "会员首页",
-  "member.nav.social": "社媒工作台",
+  "member.nav.social": "社媒运营",
   "member.nav.courses": "图文实战课程",
   "member.nav.product-research": "产品研究笔记",
   "member.nav.tools": "网页工具库",
@@ -2118,7 +2118,7 @@ const MEMBER_COURSE_TOOLS = {
 function memberNav(active) {
   const items = [
     ["home", "/member/app/", "会员首页"],
-    ["social", "/member/app/social/", "社媒工作台"],
+    ["social", "/member/app/social/", "社媒运营"],
     ["courses", "/member/app/courses/", "图文实战课程"],
     ["product-research", "/member/app/product-research/", "产品研究笔记"],
     ["tools", "/member/app/tools/", "网页工具库"],

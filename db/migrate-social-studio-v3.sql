@@ -21,6 +21,18 @@ ALTER TABLE social_topics ADD COLUMN content_category TEXT;
 ALTER TABLE social_topics ADD COLUMN content_format TEXT;
 ALTER TABLE social_posts ADD COLUMN content_category TEXT;
 ALTER TABLE social_posts ADD COLUMN content_format TEXT;
+-- 中文对照（选填）：英文标题/正文对应的中文翻译，只补列，不改动已有数据
+ALTER TABLE social_posts ADD COLUMN title_zh TEXT NOT NULL DEFAULT '';
+ALTER TABLE social_posts ADD COLUMN caption_zh TEXT NOT NULL DEFAULT '';
+
+-- 发布效果记录：播放/点赞/评论/分享/收藏/涨粉 + 表现标签，只补列
+ALTER TABLE social_post_schedules ADD COLUMN views INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN likes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN comments INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN shares INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN saves INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN new_followers INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE social_post_schedules ADD COLUMN performance TEXT NOT NULL DEFAULT '';
 
 UPDATE social_topics SET content_format = (
   CASE content_type

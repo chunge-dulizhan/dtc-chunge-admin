@@ -26,11 +26,13 @@ const PEPPER = "test-pepper";
 const { runMigration: runV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v1.mjs")).href);
 const { runMigrationV2: runV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v2.mjs")).href);
 const { runMigrationV3: runV3 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v3.mjs")).href);
+const { runMigrationV4: runV4 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v4.mjs")).href);
 const { runMigrationBrandV1: runBrandV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-v1.mjs")).href);
 const { runRollbackBrandV1: rollbackBrandV1 } = await import(pathToFileURL(join(root, "db", "rollback-social-brand-v1.mjs")).href);
 const { runMigrationBrandDnaV1: runBrandDnaV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v1.mjs")).href);
 const { runMigrationBrandDnaV2: runBrandDnaV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v2.mjs")).href);
 const { runMigrationProductFactsV1: runProductFactsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-products-facts-v1.mjs")).href);
+const { runMigrationSocialTrendsV1: runTrendsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-trends-v1.mjs")).href);
 const { rollbackProductFactsV1 } = await import(pathToFileURL(join(root, "db", "rollback-social-products-facts-v1.mjs")).href);
 const worker = (await import(pathToFileURL(join(root, "public", "_worker.js")).href)).default;
 const schemaSql = readFileSync(join(root, "db", "schema.sql"), "utf8");
@@ -83,6 +85,7 @@ console.log("\n=== 0. 迁移与回滚 ===");
   assert.equal(runV1(db).ok, true);
   assert.equal(runV2(db).ok, true);
   assert.equal(runV3(db).ok, true);
+  assert.equal(runV4(db).ok, true);
   const first = runBrandV1(db);
   assert.equal(first.ok, true);
   assert.deepEqual(first.applied, ["social_products.brand_id"]);
@@ -94,6 +97,7 @@ console.log("\n=== 0. 迁移与回滚 ===");
   assert.equal(runProductFactsV1(db).ok, true);
   assert.equal(runBrandDnaV2(db).ok, true);
   assert.equal(runBrandDnaV2(db).ok, true, "DNA V2 迁移应可重复执行");
+  assert.equal(runTrendsV1(db).ok, true, "趋势/收藏迁移应成功");
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='social_brands'").all();
   assert.equal(tables.length, 1, "应创建 social_brands 表");
   const cols = db.prepare("PRAGMA table_info(social_products)").all().map((c) => c.name);
@@ -136,6 +140,7 @@ console.log("\n=== 0. 迁移与回滚 ===");
   assert.equal(runV1(db).ok, true);
   assert.equal(runV2(db).ok, true);
   assert.equal(runV3(db).ok, true);
+  assert.equal(runV4(db).ok, true);
   assert.equal(runBrandV1(db).ok, true);
   const now = new Date().toISOString();
   const memberId = db
@@ -219,10 +224,12 @@ rawDb.exec(schemaSql);
 assert.equal(runV1(rawDb).ok, true);
 assert.equal(runV2(rawDb).ok, true);
 assert.equal(runV3(rawDb).ok, true);
+assert.equal(runV4(rawDb).ok, true);
 assert.equal(runBrandV1(rawDb).ok, true);
 assert.equal(runBrandDnaV1(rawDb).ok, true);
 assert.equal(runProductFactsV1(rawDb).ok, true);
 assert.equal(runBrandDnaV2(rawDb).ok, true);
+assert.equal(runTrendsV1(rawDb).ok, true);
 
 const env = { DB: makeD1(rawDb), CODE_PEPPER: PEPPER };
 const ctx = { waitUntil() {} };
@@ -281,12 +288,12 @@ console.log("\n=== 1. 鉴权与页面 ===");
 
   const page = await call("/member/app/social/brands/", { token: tokenA });
   assert.equal(page.status, 200);
-  assert.match(page.text, /品牌全案/);
+  assert.match(page.text, /品牌信息/);
   assert.match(page.text, /\/assets\/js\/social\/brands\.js/);
-  assert.match(page.text, /mammoth\.browser\.min\.js/);
-  assert.match(page.text, /s-brand-industry-options/);
-  assert.match(page.text, /s-brand-docx/);
-  ok("会员访问品牌页 200，加载 brands.js、Word 解析与行业选项");
+  assert.doesNotMatch(page.text, /mammoth\.browser\.min\.js/);
+  assert.match(page.text, /s-brand-logo-preview/);
+  assert.match(page.text, /s-brand-dialog/);
+  ok("会员访问品牌页 200，加载简化版品牌资料表单");
 
   const noSlash = await call("/member/app/social/brands", { token: tokenA });
   assert.equal(noSlash.status, 308);
@@ -294,9 +301,10 @@ console.log("\n=== 1. 鉴权与页面 ===");
 
   const home = await call("/member/app/social/", { token: tokenA });
   assert.equal(home.status, 200);
-  assert.match(home.text, /data-stat="brands"/);
-  assert.match(home.text, /brands\/\?new=1/);
-  ok("工作台已加入品牌全案统计与快捷入口");
+  assert.match(home.text, /data-kpi="cases"/);
+  assert.match(home.text, /cases\/\?new=1/);
+  assert.match(home.text, /schedule\/\?new=1/);
+  ok("工作台已加入收藏统计与新建计划/收藏快捷入口");
 }
 
 /* ---------------- 品牌 CRUD 与隔离 ---------------- */

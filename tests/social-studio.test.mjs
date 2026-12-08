@@ -25,10 +25,12 @@ const PEPPER = "test-pepper";
 const { runMigration } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v1.mjs")).href);
 const { runMigrationV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v2.mjs")).href);
 const { runMigrationV3 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v3.mjs")).href);
+const { runMigrationV4 } = await import(pathToFileURL(join(root, "db", "migrate-social-studio-v4.mjs")).href);
 const { runMigrationBrandV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-v1.mjs")).href);
 const { runMigrationBrandDnaV1: runBrandDnaV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v1.mjs")).href);
 const { runMigrationBrandDnaV2: runBrandDnaV2 } = await import(pathToFileURL(join(root, "db", "migrate-social-brand-dna-v2.mjs")).href);
 const { runMigrationProductFactsV1: runProductFactsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-products-facts-v1.mjs")).href);
+const { runMigrationSocialTrendsV1: runTrendsV1 } = await import(pathToFileURL(join(root, "db", "migrate-social-trends-v1.mjs")).href);
 const worker = (await import(pathToFileURL(join(root, "public", "_worker.js")).href)).default;
 
 /* ---------------- D1 模拟 ---------------- */
@@ -76,10 +78,12 @@ const secondRun = runMigration(rawDb);
 assert.equal(secondRun.ok, true, "迁移应可重复执行");
 assert.equal(runMigrationV2(rawDb).ok, true, "V2 迁移应成功");
 assert.equal(runMigrationV3(rawDb).ok, true, "V3 迁移应成功");
+assert.equal(runMigrationV4(rawDb).ok, true, "V4 迁移应成功");
 assert.equal(runMigrationBrandV1(rawDb).ok, true, "品牌迁移应成功");
 assert.equal(runBrandDnaV1(rawDb).ok, true, "Brand DNA 迁移应成功");
 assert.equal(runProductFactsV1(rawDb).ok, true, "产品事实迁移应成功");
 assert.equal(runBrandDnaV2(rawDb).ok, true, "Brand DNA V2 迁移应成功");
+assert.equal(runTrendsV1(rawDb).ok, true, "趋势/收藏迁移应成功");
 assert.equal(secondRun.created.length, 0, "重复迁移不应新建表");
 
 const db = makeD1(rawDb);
@@ -159,7 +163,7 @@ console.log("\n=== 1. 鉴权 ===");
 
   const page = await call("/member/app/social/", { token: tokenA });
   assert.equal(page.status, 200);
-  assert.match(page.text, /社媒工作台/);
+  assert.match(page.text, /社媒运营/);
   assert.match(page.text, /\/assets\/css\/social\.css/);
   ok("会员访问工作台页面 200 且加载 social.css");
 
@@ -369,13 +373,13 @@ let topicA1;
   ok("选题可编辑");
 
   const summary = await call("/api/member/social/summary", { token: tokenA });
-  assert.equal(summary.json.stats.products, 1);
-  assert.equal(summary.json.stats.topics, 1);
-  assert.equal(summary.json.stats.pending, 1);
-  assert.equal(summary.json.stats.used, 0);
-  assert.equal(summary.json.recent_products.length, 1);
-  assert.equal(summary.json.recent_topics.length, 1);
-  ok("工作台统计与最近记录正确");
+  assert.equal(typeof summary.json.stats.brands, "number");
+  assert.equal(summary.json.stats.cases, 0);
+  assert.equal(summary.json.stats.planned, 0);
+  assert.equal(summary.json.stats.published, 0);
+  assert.equal(Array.isArray(summary.json.upcoming), true);
+  assert.equal(summary.json.recent_cases.length, 0);
+  ok("工作台统计改为品牌/收藏/排期口径");
 }
 
 console.log("\n=== 4. 关联与删除约束 ===");

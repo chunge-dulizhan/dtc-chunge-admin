@@ -128,11 +128,35 @@
   }
 
   function platformLabel(p) {
-    return p === "instagram" ? "Instagram" : p === "facebook" ? "Facebook" : p === "tiktok" ? "TikTok" : p;
+    var map = {
+      instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok",
+      youtube: "YouTube", pinterest: "Pinterest", x: "X / Twitter",
+      threads: "Threads", reddit: "Reddit", other: "其他",
+    };
+    return map[p] || p;
   }
 
   function platformClass(p) {
-    return p === "instagram" ? "is-ig" : p === "facebook" ? "is-fb" : p === "tiktok" ? "is-tt" : "";
+    return p === "instagram" ? "is-ig" : p === "facebook" ? "is-fb" : p === "tiktok" ? "is-tt" :
+      p === "youtube" ? "is-yt" : p === "pinterest" ? "is-pin" : p === "x" ? "is-x" :
+      p === "threads" ? "is-th" : p === "reddit" ? "is-rd" : "";
+  }
+
+  var PLATFORM_ICON_META = {
+    instagram: { text: "IG", cls: "ig" },
+    facebook: { text: "f", cls: "fb" },
+    tiktok: { text: "♪", cls: "tt" },
+    youtube: { text: "▶", cls: "yt" },
+    pinterest: { text: "P", cls: "pin" },
+    x: { text: "𝕏", cls: "x" },
+    threads: { text: "@", cls: "th" },
+    reddit: { text: "r", cls: "rd" },
+    other: { text: "·", cls: "other" },
+  };
+
+  function platformIcon(p) {
+    var meta = PLATFORM_ICON_META[p] || PLATFORM_ICON_META.other;
+    return '<span class="s-pico is-' + meta.cls + '" aria-hidden="true">' + meta.text + "</span>";
   }
 
   function setAlert(form, message) {
@@ -192,6 +216,59 @@
     });
   }
 
+  /* -------------- 目标市场时区（与后端共用 SocialTZ 算法） -------------- */
+
+  // 绑定表单内 market_city / scheduled_date / scheduled_time，
+  // 实时显示「目标市场时间 + 国内实际操作时间（北京时间）」，并提示夏令时异常。
+  function initMarketForm(form) {
+    if (!form || !window.SocialTZ) return;
+    var TZ = window.SocialTZ;
+    var cityEl = form.elements.market_city;
+    var dateEl = form.elements.scheduled_date;
+    var timeEl = form.elements.scheduled_time;
+    var box = form.querySelector("[data-tz-preview]");
+    if (!cityEl || !dateEl || !box) return;
+    form._tzError = "";
+    function update() {
+      var city = TZ.MARKET_CITY_MAP[cityEl.value];
+      var date = dateEl.value;
+      var time = timeEl.value || "09:00";
+      form._tzError = "";
+      if (!city || !date) { box.hidden = true; box.innerHTML = ""; return; }
+      var r = TZ.wallToUtc(date, time, city.iana);
+      if (r.error) { box.hidden = true; box.innerHTML = ""; return; }
+      var bj = TZ.utcToBeijing(r.utc);
+      var warn = "";
+      if (r.nonexistent) {
+        form._tzError = city.name + "当地时间 " + date + " " + time + " 因夏令时切换不存在，请换一个时间。";
+        warn = '<p class="s-tz-warn">' + esc(form._tzError) + "</p>";
+      } else if (r.ambiguous) {
+        warn = '<p class="s-tz-note">这一天当地夏令时回拨，该时间会出现两次，已按较早一次计算。</p>';
+      }
+      box.innerHTML =
+        '<div class="s-tz-row"><span>目标市场时间</span><b>' + esc(city.name) + " · " + esc(date + " " + time) + "</b></div>" +
+        '<div class="s-tz-row is-bj"><span>国内实际操作时间（北京时间）</span><b>' + esc(bj.date + " " + bj.time) + "</b></div>" +
+        warn;
+      box.hidden = false;
+    }
+    [cityEl, dateEl, timeEl].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("change", update);
+      el.addEventListener("input", update);
+    });
+    form._tzUpdate = update;
+    update();
+  }
+
+  // 打开弹窗并回填字段后调用，刷新换算预览（事件只在 init 时绑定一次）
+  function updateMarketForm(form) {
+    if (form && typeof form._tzUpdate === "function") form._tzUpdate();
+  }
+
+  function marketFormError(form) {
+    return (form && form._tzError) || "";
+  }
+
   window.SocialCore = {
     api: api,
     esc: esc,
@@ -202,10 +279,14 @@
     closeDialog: closeDialog,
     platformLabel: platformLabel,
     platformClass: platformClass,
+    platformIcon: platformIcon,
     setAlert: setAlert,
     formValue: formValue,
     readPlatforms: readPlatforms,
     setPlatforms: setPlatforms,
     copyText: copyText,
+    initMarketForm: initMarketForm,
+    updateMarketForm: updateMarketForm,
+    marketFormError: marketFormError,
   };
 })();

@@ -63,9 +63,69 @@ import {
   resolveAiMode,
   utcDayStart,
 } from "./ai.mjs";
+// 目标市场时区转换：与前端共用 public/assets/js/social/tz.js（单文件双端）
+import "../assets/js/social/tz.js";
+const TZ = globalThis.SocialTZ;
 
-export const SOCIAL_PLATFORMS = ["instagram", "facebook", "tiktok"];
-export const PLATFORM_LABELS = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
+// 目标市场当地墙钟 → UTC。不存在时间（夏令时跳时）拒绝，重复时间取较早一次。
+// cityKey 为空时：新建默认纽约；编辑用 fallbackIana 保留旧时区，避免只改备注时排期被改。
+function resolveMarketSchedule(date, time, cityKey, fallbackIana) {
+  const city = TZ.MARKET_CITY_MAP[cityKey] || null;
+  const iana = city ? city.iana : (fallbackIana || TZ.MARKET_CITY_MAP[TZ.DEFAULT_CITY].iana);
+  const localTime = time || "09:00";
+  const r = TZ.wallToUtc(date, localTime, iana);
+  if (r.error) return { error: "排期日期或时间不正确。" };
+  if (r.nonexistent) {
+    return { error: `${city ? city.name : "该时区"}当地时间 ${date} ${localTime} 因夏令时切换不存在，请换一个时间。` };
+  }
+  return { city, iana, cityKey: city ? city.key : "", utc: r.utc, ambiguous: r.ambiguous, localTime };
+}
+
+// 历史排期行惰性回填 UTC（生产环境加列后首次访问时精确换算，含夏令时）
+async function ensureScheduleUtcBackfill(env, memberId) {
+  const rows = await env.DB.prepare(
+    `SELECT id, scheduled_date, scheduled_time, timezone, market_city
+       FROM social_post_schedules
+      WHERE member_id = ? AND scheduled_at_utc IS NULL AND deleted_at IS NULL LIMIT 200`
+  ).bind(memberId).all();
+  for (const row of rows.results || []) {
+    let iana = row.timezone || "Asia/Shanghai";
+    let city = row.market_city || "";
+    if (!city) {
+      const hit = Object.values(TZ.MARKET_CITY_MAP).find((c) => c.iana === iana);
+      if (hit) city = hit.key;
+    }
+    let r = TZ.wallToUtc(row.scheduled_date, row.scheduled_time || "09:00", iana);
+    if (r.error || r.nonexistent) {
+      iana = "Asia/Shanghai";
+      city = "";
+      r = TZ.wallToUtc(row.scheduled_date, row.scheduled_time || "09:00", iana);
+    }
+    if (r.error) continue;
+    await env.DB.prepare(
+      "UPDATE social_post_schedules SET scheduled_at_utc = ?, market_city = ?, timezone = ? WHERE id = ?"
+    ).bind(r.utc, city, iana, row.id).run();
+  }
+}
+
+export const SOCIAL_PLATFORMS = [
+  "instagram", "facebook", "tiktok", "youtube", "pinterest", "x", "threads", "reddit",
+];
+export const PLATFORM_LABELS = {
+  instagram: "Instagram",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  pinterest: "Pinterest",
+  x: "X / Twitter",
+  threads: "Threads",
+  reddit: "Reddit",
+};
+// 品牌行业预置选项（下拉选择，避免学员自由填写造成口径混乱）
+export const BRAND_INDUSTRIES = [
+  "珠宝首饰", "女装服饰", "美妆个护", "鞋包配饰", "家居生活", "宠物用品",
+  "母婴玩具", "数码3C", "食品饮品", "运动户外", "手工艺品", "其他",
+];
 export const CONTENT_TYPES = ["post", "reel", "story", "video", "carousel"];
 export const CONTENT_TYPE_LABELS = {
   post: "图文帖",
@@ -83,7 +143,6 @@ export const CONTENT_CATEGORIES = [
   "testimonial",
   "engagement",
   "trend",
-  "other",
 ];
 export const CONTENT_CATEGORY_LABELS = {
   education: "教育科普",
@@ -94,8 +153,48 @@ export const CONTENT_CATEGORY_LABELS = {
   testimonial: "用户评价",
   engagement: "互动话题",
   trend: "行业趋势",
-  other: "其他",
 };
+
+// 平台图标：用品牌色字母徽标，避免额外图片资源，同时便于识别
+const PLATFORM_ICON_META = {
+  instagram: { text: "IG", cls: "ig" },
+  facebook: { text: "f", cls: "fb" },
+  tiktok: { text: "♪", cls: "tt" },
+  youtube: { text: "▶", cls: "yt" },
+  pinterest: { text: "P", cls: "pin" },
+  x: { text: "𝕏", cls: "x" },
+  threads: { text: "@", cls: "th" },
+  reddit: { text: "r", cls: "rd" },
+  other: { text: "·", cls: "other" },
+};
+function platformIcon(platform) {
+  const meta = PLATFORM_ICON_META[platform] || PLATFORM_ICON_META.other;
+  return `<span class="s-pico is-${meta.cls}" aria-hidden="true">${meta.text}</span>`;
+}
+function platformLabel(platform) {
+  return PLATFORM_LABELS[platform] || TREND_PLATFORM_LABELS[platform] || platform || "其他";
+}
+function industryOptionsHtml(selected) {
+  const value = String(selected || "");
+  const list = BRAND_INDUSTRIES.slice();
+  if (value && !list.includes(value)) list.push(value);
+  return list
+    .map((name) => `<option value="${name}"${name === value ? " selected" : ""}>${name}</option>`)
+    .join("");
+}
+function categoryOptionsHtml(selected) {
+  const value = String(selected || "");
+  const known = Object.prototype.hasOwnProperty.call(CONTENT_CATEGORY_LABELS, value);
+  let html = `<option value=""${value ? "" : " selected"}>选择分类</option>`;
+  html += CONTENT_CATEGORIES.map(
+    (key) => `<option value="${key}"${key === value ? " selected" : ""}>${CONTENT_CATEGORY_LABELS[key]}</option>`
+  ).join("");
+  if (value && !known) {
+    html += `<option value="${value}" selected>${value}</option>`;
+  }
+  html += `<option value="__custom__">自定义…</option>`;
+  return html;
+}
 export const CONTENT_FORMATS = [
   "single_image",
   "carousel",
@@ -292,6 +391,7 @@ function brandDto(row) {
     social_accounts: row.social_accounts || "",
     notes: row.notes || "",
     status: row.status || "active",
+    logo_url: row.logo_url || "",
     product_count: row.product_count == null ? 0 : Number(row.product_count),
     source_url: row.source_url || "",
     source_status: row.source_status || "",
@@ -928,6 +1028,8 @@ function postDto(row) {
     content_format: row.content_format || "",
     title: row.title || "",
     caption: row.caption || "",
+    title_zh: row.title_zh || "",
+    caption_zh: row.caption_zh || "",
     hashtags: row.hashtags || "",
     cta: row.cta || "",
     media_brief: row.media_brief || "",
@@ -951,12 +1053,18 @@ function isValidTimeStr(value) {
 }
 
 function scheduleDto(row) {
+  // 展示统一换算：scheduled_date/time 为目标市场当地墙钟，utc 为绝对时刻，
+  // 北京时间一律由 utc 按 Asia/Shanghai 计算，保证各页面一致。
+  const utc = row.scheduled_at_utc || "";
+  const bj = utc ? TZ.utcToBeijing(utc) : { date: row.scheduled_date, time: row.scheduled_time || "" };
   return {
     id: row.id,
     post_id: row.post_id,
     platform: row.p_platform || "",
     post_title: row.p_title || "",
     post_excerpt: String(row.p_caption || "").replace(/\s+/g, " ").slice(0, 120),
+    post_title_zh: row.p_title_zh || "",
+    post_caption_zh: row.p_caption_zh || "",
     post_status: row.p_status || "",
     product_id: row.p_product_id == null ? null : Number(row.p_product_id),
     product_title: row.p_product_title || "",
@@ -965,12 +1073,26 @@ function scheduleDto(row) {
     scheduled_date: row.scheduled_date,
     scheduled_time: row.scheduled_time || "",
     timezone: row.timezone || "Asia/Shanghai",
+    market_city: row.market_city || "",
+    market_city_label: TZ.cityLabel(row.market_city || ""),
+    utc,
+    beijing_date: bj.date,
+    beijing_time: bj.time,
+    beijing_text: bj.date ? `${bj.date} ${bj.time}` : "",
+    local_text: `${row.scheduled_date} ${row.scheduled_time || "09:00"}`,
     status: row.status || "planned",
     published_at: row.published_at || "",
     published_url: row.published_url || "",
     external_post_id: row.external_post_id || "",
     note: row.note || "",
     publish_note: row.publish_note || "",
+    views: Number(row.views || 0),
+    likes: Number(row.likes || 0),
+    comments: Number(row.comments || 0),
+    shares: Number(row.shares || 0),
+    saves: Number(row.saves || 0),
+    new_followers: Number(row.new_followers || 0),
+    performance: row.performance || "",
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -978,6 +1100,7 @@ function scheduleDto(row) {
 
 const SCHEDULE_SELECT = `SELECT s.*,
     po.platform AS p_platform, po.title AS p_title, po.caption AS p_caption,
+    po.title_zh AS p_title_zh, po.caption_zh AS p_caption_zh,
     po.status AS p_status, po.product_id AS p_product_id, po.topic_id AS p_topic_id,
     pr.title AS p_product_title, t.title AS p_topic_title
   FROM social_post_schedules s
@@ -1003,6 +1126,8 @@ function normalizePostInput(body) {
       status,
       title,
       caption,
+      title_zh: clampText(body && body.title_zh, LIMITS.title),
+      caption_zh: clampText(body && body.caption_zh, LIMITS.caption),
       hashtags: clampText(body && body.hashtags, LIMITS.hashtags),
       cta: clampText(body && body.cta, LIMITS.cta),
       media_brief: clampText(body && body.media_brief, LIMITS.mediaBrief),
@@ -1532,24 +1657,24 @@ async function extractBrandFromSite(rawUrl) {
 
 const PAGE_META = {
   "/member/app/social/": {
-    title: "社媒工作台",
+    title: "运营概览",
     file: "home",
-    desc: "整理品牌资料、收藏热门案例、排期发布社媒内容。",
+    desc: "集中查看内容发布计划、待办进度和灵感收藏，快速掌握社媒运营情况。",
   },
   "/member/app/social/brands/": {
-    title: "品牌资料",
+    title: "品牌信息",
     file: "brands",
-    desc: "记录品牌定位、故事、语气和关键词，为内容创作提供一致背景。",
+    desc: "记录品牌名称、Logo、行业、官网及社媒主页，为日常内容运营提供统一的品牌背景。",
   },
   "/member/app/social/cases/": {
-    title: "热门内容收藏",
+    title: "灵感收藏",
     file: "cases",
-    desc: "收藏社媒上的爆款帖子、视频和案例，按分类和标签整理参考素材。",
+    desc: "收藏社媒上的优质帖子、视频及竞品内容，按平台、行业和内容形式分类整理，方便随时查找和参考。",
   },
   "/member/app/social/schedule/": {
-    title: "发布排期",
+    title: "内容排期",
     file: "schedule",
-    desc: "把文案安排到发布日历，记录发布状态和结果。",
+    desc: "按周或按月规划内容发布计划，统一管理不同平台的发布时间与内容状态，支持拖拽调整排期。",
   },
 };
 
@@ -1560,23 +1685,20 @@ export function isSocialPage(pathname) {
 export function socialPageScripts(pathname) {
   const meta = PAGE_META[pathname];
   if (!meta) return [];
-  const scripts = ["/assets/js/social/core.js"];
-  // Word 导入 / JSON 导出仅品牌资料页需要
-  if (meta.file === "brands") scripts.push("/assets/vendor/mammoth.browser.min.js");
-  // cases 页无独立 JS，复用 home.js 的 summary + 列表加载逻辑
-  const pageJs = meta.file === "cases" ? "home" : meta.file;
-  scripts.push(`/assets/js/social/${pageJs}.js`);
+  const scripts = ["/assets/js/social/tz.js", "/assets/js/social/core.js"];
+  // 品牌资料页已简化为基础信息表单，不再加载 Word 解析库
+  scripts.push(`/assets/js/social/${meta.file}.js`);
   return scripts;
 }
 
 function sTabs(active) {
   const items = [
-    ["home", "/member/app/social/", "工作台"],
-    ["brands", "/member/app/social/brands/", "品牌资料"],
-    ["cases", "/member/app/social/cases/", "热门收藏"],
-    ["schedule", "/member/app/social/schedule/", "发布排期"],
+    ["home", "/member/app/social/", "运营概览"],
+    ["brands", "/member/app/social/brands/", "品牌信息"],
+    ["cases", "/member/app/social/cases/", "灵感收藏"],
+    ["schedule", "/member/app/social/schedule/", "内容排期"],
   ];
-  return `<nav class="s-tabs" aria-label="社媒工作台导航">${items
+  return `<nav class="s-tabs" aria-label="社媒运营导航">${items
     .map(
       ([key, href, label]) =>
         `<a href="${href}" class="${key === active ? "is-active" : ""}">${label}</a>`
@@ -1605,235 +1727,129 @@ function socialHead(title, desc, actions) {
 </div>`;
 }
 
-function homeBody(member) {
+function homeBody() {
   return `${socialHead(
-    "社媒内容工作台",
-    "整理品牌资料，收藏热门案例，排期发布社媒内容。AI 选题、自动采集等功能即将开放。",
-    `<a class="btn btn-primary" href="/member/app/social/cases/?new=1">收藏新案例</a>
-     <a class="btn btn-ghost" href="/member/app/social/schedule/">进入发布排期</a>`
+    "运营概览",
+    "集中查看内容发布计划、待办进度和灵感收藏，快速掌握社媒运营情况。",
+    ""
   )}
-<div class="s-stats" id="s-summary" data-member="${esc(member.member_code)}">
-  <a class="s-stat" href="/member/app/social/brands/">
-    <span class="s-stat-label">品牌资料</span>
-    <b data-stat="brands">–</b>
-    <span class="s-stat-note">已整理品牌</span>
+<div class="s-actions-hero">
+  <a class="s-action-card is-primary" href="/member/app/social/schedule/?new=1">
+    <span class="s-action-ico" aria-hidden="true">＋</span>
+    <span class="s-action-copy">
+      <b>新建发布计划</b>
+      <span>选择平台和日期，安排一条内容</span>
+    </span>
+    <span class="s-action-arrow" aria-hidden="true">→</span>
   </a>
-  <a class="s-stat" href="/member/app/social/cases/">
-    <span class="s-stat-label">收藏案例</span>
-    <b data-stat="cases">–</b>
-    <span class="s-stat-note">手动收藏</span>
+  <a class="s-action-card" href="/member/app/social/cases/?new=1">
+    <span class="s-action-ico" aria-hidden="true">☆</span>
+    <span class="s-action-copy">
+      <b>收藏热门内容</b>
+      <span>粘贴帖子或视频链接，随时回看灵感</span>
+    </span>
+    <span class="s-action-arrow" aria-hidden="true">→</span>
   </a>
-  <a class="s-stat" href="/member/app/social/schedule/?status=planned">
-    <span class="s-stat-label">待发布</span>
-    <b data-stat="planned">–</b>
-    <span class="s-stat-note">已排期未发</span>
+</div>
+
+<div class="s-kpi-grid" id="s-summary">
+  <a class="s-kpi" href="/member/app/social/schedule/">
+    <span class="s-kpi-label">本周计划发布</span>
+    <b data-kpi="week_planned">0</b>
+    <span class="s-kpi-note" id="s-kpi-week-range">本周</span>
   </a>
-  <a class="s-stat" href="/member/app/social/schedule/?status=published">
-    <span class="s-stat-label">已发布</span>
-    <b data-stat="published">–</b>
-    <span class="s-stat-note">本月发布记录</span>
+  <a class="s-kpi" href="/member/app/social/schedule/">
+    <span class="s-kpi-label">待发布</span>
+    <b data-kpi="planned">0</b>
+    <span class="s-kpi-note">已排期未发布</span>
+  </a>
+  <a class="s-kpi" href="/member/app/social/schedule/?view=published">
+    <span class="s-kpi-label">已发布</span>
+    <b data-kpi="published">0</b>
+    <span class="s-kpi-note">查看发布记录</span>
+  </a>
+  <a class="s-kpi" href="/member/app/social/cases/">
+    <span class="s-kpi-label">收藏案例</span>
+    <b data-kpi="cases">0</b>
+    <span class="s-kpi-note">我的灵感库</span>
   </a>
 </div>
 
 <div class="s-columns">
   <section class="s-panel">
     <div class="s-panel-head">
-      <h2>最近收藏的案例</h2>
-      <a href="/member/app/social/cases/">查看全部</a>
+      <h2>本周发布日程 <span class="s-panel-note">大时间为北京时间，小字为当地时间</span></h2>
+      <a href="/member/app/social/schedule/">查看排期</a>
     </div>
-    <div class="s-mini-list" id="s-recent-cases">
+    <div class="s-upcoming" id="s-upcoming">
       <div class="s-skeleton">加载中…</div>
     </div>
   </section>
   <section class="s-panel">
     <div class="s-panel-head">
-      <h2>最近排期与发布</h2>
-      <a href="/member/app/social/schedule/">查看全部</a>
+      <h2>最近收藏的案例</h2>
+      <a href="/member/app/social/cases/">全部收藏</a>
     </div>
-    <div class="s-mini-list" id="s-recent-schedules">
+    <div class="s-mini-cases" id="s-recent-cases">
       <div class="s-skeleton">加载中…</div>
     </div>
   </section>
-</div>
-
-<section class="s-panel s-mt">
-  <div class="s-panel-head"><h2>快捷入口</h2></div>
-  <div class="s-quick">
-    <a href="/member/app/social/brands/?new=1">
-      <b>添加品牌资料</b>
-      <span>记录品牌定位、故事和核心关键词</span>
-    </a>
-    <a href="/member/app/social/cases/?new=1">
-      <b>收藏热门内容</b>
-      <span>粘贴社媒帖子或视频链接，整理成参考案例</span>
-    </a>
-    <a href="/member/app/social/schedule/?new=1">
-      <b>新建发布排期</b>
-      <span>选择品牌、平台和日期，安排发布计划</span>
-    </a>
-  </div>
-</section>
-
-<section class="s-panel s-mt">
-  <div class="s-panel-head"><h2>即将开放</h2></div>
-  <div class="s-quick">
-    <a class="s-quick-disabled" href="#" aria-disabled="true">
-      <b>AI 选题与文案</b>
-      <span>待开发：基于品牌资料自动生成选题和文案</span>
-    </a>
-    <a class="s-quick-disabled" href="#" aria-disabled="true">
-      <b>趋势自动采集</b>
-      <span>待开发：接入官方平台 API 自动拉取热门内容</span>
-    </a>
-    <a class="s-quick-disabled" href="#" aria-disabled="true">
-      <b>图片视频创作</b>
-      <span>待开发：AI 生成社媒素材</span>
-    </a>
-  </div>
-</section>`;
+</div>`;
 }
 
 function brandsBody() {
-  const statusOptions = BRAND_STATUSES.map(
-    (s) => `<option value="${s}">${BRAND_STATUS_LABELS[s]}</option>`
-  ).join("");
-  const dnaSchema = JSON.stringify({
-    schema_version: BRAND_DNA_SCHEMA_VERSION,
-    modules: BRAND_DNA_MODULES,
-    statuses: BRAND_DNA_STATUSES,
-    status_labels: BRAND_DNA_STATUS_LABELS,
-    source_types: BRAND_DNA_SOURCE_TYPES,
-    source_labels: BRAND_DNA_SOURCE_LABELS,
-    task_module_map: BRAND_DNA_TASK_MODULE_MAP,
-  }).replace(/</g, "\\u003c");
-  return `<script>window.BRAND_DNA_SCHEMA=${dnaSchema};</script>
-${socialHead(
-    "品牌资料",
-    "记录品牌定位、故事、语气和关键词，为内容创作提供一致背景。",
-    `<button class="btn btn-ghost" type="button" id="s-brand-import">导入 JSON</button>
-     <button class="btn btn-ghost" type="button" id="s-brand-export-all">导出全部</button>
-     <button class="btn btn-primary" type="button" id="s-brand-add">添加品牌</button>`
+  return `${socialHead(
+    "品牌信息",
+    "记录品牌名称、Logo、行业、官网及社媒主页，为日常内容运营提供统一的品牌背景。",
+    `<button class="btn btn-primary" type="button" id="s-brand-add">＋ 添加品牌</button>`
   )}
-<input type="file" id="s-brand-import-file" accept=".json,application/json" hidden>
 <div class="s-toolbar">
-  <label class="s-search">
-    <input type="search" id="s-brand-search" placeholder="搜索品牌名称、定位、关键词" autocomplete="off">
-  </label>
-  <select id="s-brand-status" aria-label="按状态筛选">
-    <option value="">全部状态</option>
-    ${statusOptions}
-  </select>
+  <label class="s-search"><input type="search" id="s-brand-search" placeholder="搜索品牌名称或行业" autocomplete="off"></label>
   <span class="s-toolbar-count" id="s-brand-count"></span>
 </div>
-<div class="s-card-grid" id="s-brand-list"></div>
+<div class="s-brand-grid" id="s-brand-list">
+  <div class="s-skeleton">加载中…</div>
+</div>
 <div class="s-empty" id="s-brand-empty" hidden>
-  <b>还没有品牌资料</b>
-  <p>先整理一个品牌，记录定位、故事和关键词，后面排期和收藏都会关联品牌。</p>
+  <b>还没有品牌信息</b>
+  <p>先添加一个品牌，记录基础信息即可；后续排期和收藏都可以关联品牌。</p>
   <button class="btn btn-primary" type="button" data-brand-add>添加第一个品牌</button>
 </div>
-<div class="s-pager" id="s-brand-pager"></div>
 
-<dialog class="s-dialog s-dialog-wide" id="s-brand-dialog">
+<dialog class="s-dialog" id="s-brand-dialog">
   <form class="s-dialog-form" id="s-brand-form" novalidate>
     <header class="s-dialog-head">
-      <div>
-        <h2 id="s-brand-dialog-title">添加品牌</h2>
-        <p id="s-brand-dialog-desc">带 * 的字段为必填。官网提取结果需人工确认后再保存。</p>
-      </div>
+      <div><h2 id="s-brand-dialog-title">添加品牌</h2><p>只填基础信息即可，后续可随时补充。</p></div>
       <button class="s-close" type="button" data-close aria-label="关闭">×</button>
     </header>
     <div class="s-dialog-scroll">
       <div class="s-form-alert" data-alert hidden></div>
-      <div class="s-docx-row">
-        <label class="btn btn-ghost btn-sm" for="s-brand-docx">从 Word 导入</label>
-        <input type="file" id="s-brand-docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
-        <span class="s-docx-hint" id="s-brand-docx-status">支持 .docx，自动识别「品牌名称：」「品牌故事」等字段，文件仅在浏览器本地解析。</span>
+      <div class="s-brand-logo-row">
+        <div class="s-brand-logo-preview" id="s-brand-logo-preview">LOGO</div>
+        <label class="s-field"><span>Logo 图片链接</span><input name="logo_url" maxlength="500" placeholder="https://…/logo.png"></label>
       </div>
-      <div class="s-brand-extract">
-        <input type="url" id="s-brand-extract-url" placeholder="https://品牌官网" autocomplete="off">
-        <button class="btn btn-ghost btn-sm" type="button" id="s-brand-extract-btn">从官网提取</button>
+      <div class="s-field-grid">
+        <label class="s-field s-span-2"><span>品牌名称 *</span><input name="name" maxlength="120" required placeholder="例如：VERDELIA"></label>
+        <label class="s-field"><span>行业</span><select name="industry"><option value="">选择行业</option>${industryOptionsHtml("")}</select></label>
+        <label class="s-field"><span>官网</span><input name="official_url" maxlength="500" placeholder="https://…"></label>
       </div>
-      <p class="s-hint" id="s-brand-extract-status">仅读取官网首页与 About 页面，不抓取商品页，也不会自动保存。</p>
-      <details class="s-brand-source" id="s-brand-source" hidden>
-        <summary>来源快照（提取时保存的网页原文，仅供核对）</summary>
-        <pre id="s-brand-source-text"></pre>
-      </details>
-      <div class="s-brand-meta-row">
-        <label class="s-field s-field-inline"><span>品牌状态</span><select name="status">${statusOptions}</select></label>
+      <div class="s-field s-span-2">
+        <span>社媒主页</span>
+        <div class="s-social-inputs">
+          ${TREND_PLATFORMS.map(
+            (p) => `<label class="s-social-row">${platformIcon(p)}<span>${platformLabel(p)}</span>` +
+              `<input name="social_${p}" maxlength="300" placeholder="https://…" autocomplete="off"></label>`
+          ).join("")}
+        </div>
       </div>
-      <div class="s-dna-tabs" id="s-brand-dna-tabs" role="tablist"></div>
-      <div class="s-dna-panels" id="s-brand-dna-panels"></div>
-      <input type="hidden" name="name">
-      <input type="hidden" name="official_url">
-      <input type="hidden" name="industry">
-      <input type="hidden" name="positioning">
-      <input type="hidden" name="brand_story">
-      <input type="hidden" name="target_audience">
-      <input type="hidden" name="tone">
-      <input type="hidden" name="keywords">
-      <input type="hidden" name="banned_words">
-      <input type="hidden" name="brand_colors">
-      <input type="hidden" name="social_accounts">
-      <input type="hidden" name="notes">
-      <input type="hidden" name="source_url">
-      <datalist id="s-brand-industry-options">
-        <option value="宠物用品"></option>
-        <option value="户外用品"></option>
-        <option value="珠宝首饰"></option>
-        <option value="服装配饰"></option>
-        <option value="美妆个护"></option>
-        <option value="家居生活"></option>
-        <option value="食品饮料"></option>
-        <option value="数码家电"></option>
-        <option value="母婴玩具"></option>
-        <option value="文化艺术"></option>
-      </datalist>
-      <input type="hidden" name="source_status">
-      <input type="hidden" name="source_fetched_at">
-      <input type="hidden" name="source_snapshot">
-      <input type="hidden" name="source_error">
     </div>
     <footer class="s-dialog-foot">
       <button class="btn btn-ghost s-danger" type="button" data-delete hidden>删除品牌</button>
-      <button class="btn btn-ghost" type="button" id="s-brand-export-current" hidden>导出 JSON</button>
       <span class="s-foot-spacer"></span>
       <button class="btn btn-ghost" type="button" data-close>取消</button>
       <button class="btn btn-primary" type="submit" data-save>保存</button>
     </footer>
   </form>
-</dialog>
-
-<dialog class="s-dialog s-dialog-wide" id="s-brand-import-dialog">
-  <div class="s-dialog-form">
-    <header class="s-dialog-head">
-      <div>
-        <h2>导入预览</h2>
-        <p>确认识别结果后再写入。默认只补充空白字段，不会覆盖已有品牌资料。</p>
-      </div>
-      <button class="s-close" type="button" id="s-brand-import-close" aria-label="关闭">×</button>
-    </header>
-    <div class="s-dialog-scroll" id="s-brand-import-preview"></div>
-    <footer class="s-dialog-foot s-import-foot">
-      <label class="s-field s-field-inline"><span>导入方式</span>
-        <select id="s-brand-import-mode">
-          <option value="merge">合并（不覆盖已有）</option>
-          <option value="overwrite">覆盖更新</option>
-        </select>
-      </label>
-      <label class="s-field s-field-inline"><span>导入到</span>
-        <select id="s-brand-import-target"></select>
-      </label>
-      <label class="s-field s-field-inline"><span>默认状态</span>
-        <select id="s-brand-import-status">
-          <option value="ai_suggested">AI 建议</option>
-          <option value="pending">待确认</option>
-        </select>
-      </label>
-      <span class="s-foot-spacer"></span>
-      <button class="btn btn-ghost" type="button" id="s-brand-import-cancel">取消</button>
-      <button class="btn btn-primary" type="button" id="s-brand-import-commit">确认导入</button>
-    </footer>
-  </div>
 </dialog>`;
 }
 
@@ -2208,66 +2224,92 @@ function postsBody() {
 </dialog>`;
 }
 
+const CASE_HOOK_TYPES = ["痛点型", "反差型", "教程型", "清单型", "场景型", "对比型", "悬念型", "情感共鸣", "其他"];
+
 function casesBody() {
+  const platformOptions = TREND_PLATFORMS.map(
+    (p) => `<option value="${p}">${TREND_PLATFORM_LABELS[p]}</option>`
+  ).join("");
+  const formatOptions = CONTENT_FORMATS.map(
+    (f) => `<option value="${f}">${CONTENT_FORMAT_LABELS[f]}</option>`
+  ).join("");
+  const hookOptions = CASE_HOOK_TYPES.map((h) => `<option value="${h}">${h}</option>`).join("");
   return `${socialHead(
-    "热门内容收藏",
-    "收藏社媒上的爆款帖子、视频和案例，按平台和分类整理成参考素材。",
-    `<a class="btn btn-primary" href="/member/app/social/trends/cases/?new=1">收藏新案例</a>`
+    "灵感收藏",
+    "收藏社媒上的优质帖子、视频及竞品内容，按平台、行业和内容形式分类整理，方便随时查找和参考。",
+    `<button class="btn btn-primary" type="button" id="s-case-add">＋ 收藏内容</button>`
   )}
-<div class="s-toolbar">
-  <label class="s-search">
-    <input type="search" id="s-case-search" placeholder="搜索标题、链接或 hashtag" autocomplete="off">
-  </label>
-  <select id="s-case-platform" aria-label="按平台筛选">
-    <option value="">全部平台</option>
-    <option value="instagram">Instagram</option>
-    <option value="facebook">Facebook</option>
-    <option value="tiktok">TikTok</option>
-    <option value="youtube">YouTube</option>
-    <option value="x">X / Twitter</option>
-    <option value="other">其他</option>
-  </select>
-  <select id="s-case-category" aria-label="按分类筛选">
-    <option value="">全部分类</option>
-    <option value="产品展示">产品展示</option>
-    <option value="用户场景">用户场景</option>
-    <option value="教程干货">教程干货</option>
-    <option value="营销活动">营销活动</option>
-    <option value="节日节点">节日节点</option>
-    <option value="竞品参考">竞品参考</option>
-  </select>
+<div class="s-seg s-case-scope" role="tablist" id="s-case-scope">
+  <button type="button" class="is-active" data-scope="mine">我的收藏</button>
+  <button type="button" data-scope="shared">共享案例库</button>
+</div>
+<div class="s-toolbar s-toolbar-case">
+  <label class="s-search"><input type="search" id="s-case-search" placeholder="搜索标题、备注或标签" autocomplete="off"></label>
+  <select id="s-case-platform" aria-label="按平台筛选"><option value="">全部平台</option>${platformOptions}</select>
+  <select id="s-case-industry" aria-label="按行业筛选"><option value="">全部行业</option>${BRAND_INDUSTRIES.map((name) => `<option value="${name}">${name}</option>`).join("")}</select>
+  <select id="s-case-format" aria-label="按内容形式筛选"><option value="">全部形式</option>${formatOptions}</select>
+  <select id="s-case-hook" aria-label="按 Hook 类型筛选"><option value="">全部 Hook</option>${hookOptions}</select>
   <span class="s-toolbar-count" id="s-case-count"></span>
 </div>
-<div class="s-card-grid" id="s-case-list">
+<div class="s-case-grid" id="s-case-list">
   <div class="s-skeleton">加载中…</div>
 </div>
 <div class="s-empty" id="s-case-empty" hidden>
-  <b>还没有收藏案例</b>
-  <p>在社媒上看到好的帖子或视频，直接粘贴链接进来整理成参考素材。</p>
-  <button class="btn btn-primary" type="button" data-case-add>收藏第一个案例</button>
+  <b id="s-case-empty-title">还没有收藏内容</b>
+  <p id="s-case-empty-text">在 Instagram、TikTok 或 Facebook 看到好的帖子或视频，复制链接收藏到这里。</p>
+  <button class="btn btn-primary" type="button" data-case-add>收藏第一个内容</button>
 </div>
+<div class="s-pager" id="s-case-pager"></div>
 
-<style>
-.s-case-card { border: 1px solid var(--c-border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, box-shadow .15s; }
-.s-case-card:hover { border-color: var(--c-primary); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
-.s-case-meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--c-muted); }
-.s-case-platform { padding: 2px 8px; border-radius: 12px; background: var(--c-muted-bg); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
-.s-case-platform.instagram { background: #ffeef4; color: #c62878; }
-.s-case-platform.facebook { background: #e8f0fe; color: #1a4cd1; }
-.s-case-platform.tiktok { background: #ffe9ec; color: #c2185b; }
-.s-case-platform.youtube { background: #fde8e8; color: #c62828; }
-.s-case-platform.x { background: #eef0f3; color: #333; }
-.s-case-platform.other { background: #eee; color: #666; }
-.s-case-title { font-weight: 600; line-height: 1.4; }
-.s-case-title a { color: inherit; text-decoration: none; }
-.s-case-title a:hover { color: var(--c-primary); }
-.s-case-summary { font-size: 13px; color: var(--c-muted); line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.s-case-hashtags { display: flex; flex-wrap: wrap; gap: 4px; }
-.s-case-hashtags span { font-size: 11px; color: var(--c-muted); }
-.s-case-stats { font-size: 12px; color: var(--c-muted); display: flex; gap: 12px; }
-.s-case-stats b { color: var(--c-text); font-weight: 600; }
-.s-case-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--c-border); font-size: 12px; }
-</style>`;
+<dialog class="s-dialog s-dialog-wide" id="s-case-dialog">
+  <form class="s-dialog-form" id="s-case-form" novalidate>
+    <header class="s-dialog-head">
+      <div>
+        <h2 id="s-case-dialog-title">收藏内容</h2>
+        <p>粘贴链接即可，保存时会尝试读取页面标题、摘要和封面；读取失败也能手动补充。</p>
+      </div>
+      <button class="s-close" type="button" data-close aria-label="关闭">×</button>
+    </header>
+    <div class="s-dialog-scroll">
+      <div class="s-form-alert" data-alert hidden></div>
+      <div class="s-field-grid">
+        <label class="s-field s-span-2"><span>内容链接 *</span><input name="source_url" placeholder="https://www.instagram.com/p/…" autocomplete="off"></label>
+        <label class="s-field"><span>所属品牌</span><select name="brand_id"></select></label>
+        <label class="s-field"><span>平台</span><select name="platform"><option value="">自动识别</option>${platformOptions}</select></label>
+        <label class="s-field s-span-2"><span>标题</span><input name="title" maxlength="300" placeholder="留空会自动读取页面标题"></label>
+        <label class="s-field s-span-2"><span>摘要 / 备注内容</span><textarea name="summary" rows="3" maxlength="1200" placeholder="这条内容为什么值得参考？"></textarea></label>
+        <label class="s-field"><span>行业</span><select name="industry"><option value="">选择行业</option>${industryOptionsHtml("")}</select></label>
+        <label class="s-field"><span>内容形式</span><select name="content_format"><option value="">未指定</option>${formatOptions}</select></label>
+        <label class="s-field"><span>Hook 类型</span><select name="hook">${hookOptions}</select></label>
+        <label class="s-field"><span>标签（逗号分隔）</span><input name="hashtags" maxlength="300" placeholder="耳环, 夏季上新, 开箱"></label>
+        <label class="s-field s-span-2"><span>封面图链接（可选）</span><input name="cover_image" maxlength="500" placeholder="https://…（留空自动读取）"></label>
+        <label class="s-field s-span-2"><span>个人备注</span><input name="note" maxlength="1000" placeholder="例如：钩子很抓人，可以借鉴开场"></label>
+      </div>
+    </div>
+    <footer class="s-dialog-foot">
+      <button class="btn btn-ghost s-danger" type="button" data-delete hidden>删除</button>
+      <span class="s-foot-spacer"></span>
+      <button class="btn btn-ghost" type="button" data-close>取消</button>
+      <button class="btn btn-primary" type="submit" data-save>保存</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="s-dialog s-dialog-wide" id="s-case-detail-dialog">
+  <div class="s-dialog-form">
+    <header class="s-dialog-head">
+      <div><h2 id="s-case-detail-title">案例详情</h2><p id="s-case-detail-sub"></p></div>
+      <button class="s-close" type="button" data-close aria-label="关闭">×</button>
+    </header>
+    <div class="s-dialog-scroll" id="s-case-detail-body"></div>
+    <footer class="s-dialog-foot">
+      <span class="s-foot-spacer"></span>
+      <button class="btn btn-ghost" type="button" data-close>关闭</button>
+      <button class="btn btn-ghost" type="button" data-detail-edit>编辑</button>
+      <a class="btn btn-primary" id="s-case-detail-link" href="#" target="_blank" rel="noopener">打开原链接</a>
+    </footer>
+  </div>
+</dialog>`;
 }
 
 function scheduleBody() {
@@ -2280,25 +2322,29 @@ function scheduleBody() {
   const formatOptions = CONTENT_FORMATS.map(
     (f) => `<option value="${f}">${CONTENT_FORMAT_LABELS[f]}</option>`
   ).join("");
-  const timezones = ["Asia/Shanghai", "Asia/Hong_Kong", "Asia/Tokyo", "UTC", "America/New_York", "America/Los_Angeles", "Europe/London"];
-  const timezoneOptions = timezones.map((z) => `<option value="${z}">${z}</option>`).join("");
+  // 目标市场城市下拉：按北美/欧洲分组
+  const marketOptions = TZ.MARKET_GROUPS.map((g) =>
+    `<optgroup label="${g.region}">` +
+    g.cities.map((c) => `<option value="${c.key}">${c.country} · ${c.name}</option>`).join("") +
+    "</optgroup>"
+  ).join("");
+  const tzPreview = '<div class="s-tz-preview s-span-2" data-tz-preview hidden></div>';
   return `${socialHead(
     "内容排期",
-    "把未排期的平台文案拖入日历，安排发布节奏；发布后记录实际时间、链接与外部内容 ID。",
-    `<span class="s-chip">拖拽即可排期</span>`
+    "按周或按月规划内容发布计划，统一管理不同平台的发布时间与内容状态，支持拖拽调整排期。",
+    `<button class="btn btn-primary" type="button" id="s-plan-new">＋ 新建发布计划</button>`
   )}
 <div class="s-seg s-schedule-views" role="tablist" id="s-schedule-views">
-  <button type="button" class="is-active" data-view="stash">内容暂存区</button>
-  <button type="button" data-view="week">周历</button>
+  <button type="button" class="is-active" data-view="week">周历</button>
   <button type="button" data-view="month">月历</button>
+  <button type="button" data-view="published">发布记录</button>
+  <button type="button" data-view="stash">待制作</button>
 </div>
 
 <section id="s-schedule-stash">
   <div class="s-toolbar">
     <label class="s-search"><input type="search" id="s-schedule-search" placeholder="搜索文案标题或正文" autocomplete="off"></label>
     <select id="s-schedule-platform" aria-label="按平台筛选"><option value="">全部平台</option>${platformOptions}</select>
-    <select id="s-schedule-product" aria-label="按产品筛选"><option value="">全部产品</option></select>
-    <select id="s-schedule-topic" aria-label="按选题筛选"><option value="">全部选题</option></select>
     <select id="s-schedule-category" aria-label="按内容分类筛选"><option value="">全部分类</option>${categoryOptions}</select>
     <select id="s-schedule-format" aria-label="按制作形式筛选"><option value="">全部形式</option>${formatOptions}</select>
     <span class="s-toolbar-count" id="s-schedule-stash-count"></span>
@@ -2306,34 +2352,57 @@ function scheduleBody() {
   <div class="s-stash-layout">
     <div class="s-stash-list" id="s-stash-list"></div>
     <aside class="s-stash-tip">
-      <b>暂存区说明</b>
-      <p>这里只显示没有有效排期的文案。把卡片拖到周历或月历的日期上，或点击“安排日期”手动选择日期。</p>
-      <p>已发布和计划中的排期都算有效排期；取消或删除最后一个排期后，文案会回到暂存区。</p>
+      <b>待制作说明</b>
+      <p>这里显示还没有排期的内容。把卡片拖到周历或月历的日期上，或点击“安排日期”手动选择日期。</p>
+      <p>已发布和计划中的排期都算有效排期；取消或删除最后一个排期后，内容会回到待制作。</p>
     </aside>
   </div>
   <div class="s-empty" id="s-stash-empty" hidden>
-    <b>暂存区是空的</b>
-    <p>所有文案都已经安排了排期，或者还没有创建平台文案。</p>
-    <a class="btn btn-primary" href="/member/app/social/posts/">去创建平台文案</a>
+    <b>待制作是空的</b>
+    <p>所有内容都已经安排了排期。需要新内容时，用右上角「新建发布计划」直接安排一条。</p>
+    <button class="btn btn-primary" type="button" data-new-plan>新建发布计划</button>
   </div>
   <div class="s-pager" id="s-stash-pager"></div>
 </section>
 
+<section id="s-schedule-published" hidden>
+  <div class="s-toolbar">
+    <label class="s-search"><input type="search" id="s-pub-search" placeholder="搜索标题或发布链接" autocomplete="off"></label>
+    <select id="s-pub-platform" aria-label="按平台筛选"><option value="">全部平台</option>${platformOptions}</select>
+    <select id="s-pub-month" aria-label="按月份筛选"><option value="">全部月份</option></select>
+    <span class="s-toolbar-count" id="s-pub-count"></span>
+  </div>
+  <div class="s-pub-list" id="s-pub-list"><div class="s-skeleton">加载中…</div></div>
+  <div class="s-empty" id="s-pub-empty" hidden>
+    <b>还没有发布记录</b>
+    <p>在周历或月历中把排期标记为已发布后，这里会按发布时间汇总，方便回看发布节奏和已发布内容。</p>
+    <button class="btn btn-primary" type="button" data-new-plan>新建发布计划</button>
+  </div>
+  <div class="s-pager" id="s-pub-pager"></div>
+</section>
+
 <section id="s-schedule-calendar" hidden>
   <div class="s-cal-toolbar">
-    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-prev">上一${""}</button>
-    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-today">返回当前</button>
-    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-next">下一${""}</button>
+    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-prev">上一周</button>
+    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-today">返回本周</button>
+    <button class="btn btn-ghost btn-sm" type="button" id="s-cal-next">下一周</button>
     <b id="s-cal-label"></b>
+    <span class="s-panel-note">卡片大时间为北京时间，小字为目标市场当地时间</span>
     <span class="s-cal-summary" id="s-cal-summary"></span>
   </div>
   <div class="s-cal-legend">
-    <span><i class="s-dot planned"></i>计划发布</span>
+    <span><i class="s-dot planned"></i>待发布</span>
     <span><i class="s-dot published"></i>已发布</span>
     <span><i class="s-dot canceled"></i>已取消</span>
+    <span class="s-cal-legend-sep"></span>
+    <span><i class="s-dot is-ig"></i>Instagram</span>
+    <span><i class="s-dot is-fb"></i>Facebook</span>
+    <span><i class="s-dot is-tt"></i>TikTok</span>
   </div>
-  <div class="s-week" id="s-week-view"></div>
-  <div class="s-month" id="s-month-view" hidden></div>
+  <div class="s-cal-scroll">
+    <div class="s-week" id="s-week-view"></div>
+    <div class="s-month" id="s-month-view" hidden></div>
+  </div>
 </section>
 
 <dialog class="s-dialog" id="s-schedule-confirm-dialog">
@@ -2345,9 +2414,10 @@ function scheduleBody() {
     <div class="s-dialog-scroll">
       <div class="s-form-alert" data-alert hidden></div>
       <div class="s-field-grid">
-        <label class="s-field"><span>发布日期 *</span><input type="date" name="scheduled_date" required></label>
-        <label class="s-field"><span>发布时间</span><input type="time" name="scheduled_time"></label>
-        <label class="s-field"><span>时区</span><select name="timezone">${timezoneOptions}</select></label>
+        <label class="s-field"><span>目标市场 *</span><select name="market_city">${marketOptions}</select></label>
+        <label class="s-field"><span>目标市场日期 *</span><input type="date" name="scheduled_date" required></label>
+        <label class="s-field"><span>目标市场时间</span><input type="time" name="scheduled_time"></label>
+        ${tzPreview}
         <label class="s-field s-span-2"><span>排期备注</span><input name="note" maxlength="1000" placeholder="例如：配合新品上新，上午发布"></label>
       </div>
       <p class="s-hint" id="s-schedule-confirm-hint"></p>
@@ -2375,9 +2445,10 @@ function scheduleBody() {
       <section class="s-form-section">
         <h3>排期信息</h3>
         <div class="s-field-grid">
-          <label class="s-field"><span>发布日期 *</span><input type="date" name="scheduled_date" required></label>
-          <label class="s-field"><span>发布时间</span><input type="time" name="scheduled_time"></label>
-          <label class="s-field"><span>时区</span><select name="timezone">${timezoneOptions}</select></label>
+          <label class="s-field"><span>目标市场 *</span><select name="market_city">${marketOptions}</select></label>
+          <label class="s-field"><span>目标市场日期 *</span><input type="date" name="scheduled_date" required></label>
+          <label class="s-field"><span>目标市场时间</span><input type="time" name="scheduled_time"></label>
+          ${tzPreview}
           <label class="s-field s-span-2"><span>排期备注</span><input name="note" maxlength="1000"></label>
         </div>
       </section>
@@ -2386,8 +2457,26 @@ function scheduleBody() {
         <div class="s-field-grid">
           <label class="s-field"><span>实际发布时间</span><input type="datetime-local" name="published_at"></label>
           <label class="s-field"><span>发布链接</span><input name="published_url" maxlength="500" placeholder="https://..."></label>
-          <label class="s-field s-span-2"><span>外部平台内容 ID</span><input name="external_post_id" maxlength="200"></label>
           <label class="s-field s-span-2"><span>发布备注</span><input name="publish_note" maxlength="1000"></label>
+        </div>
+        <p class="s-stats-head">效果记录（发布后补录，用于复盘）</p>
+        <div class="s-stats-grid">
+          <label class="s-field"><span>播放量</span><input type="number" name="views" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="s-field"><span>点赞数</span><input type="number" name="likes" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="s-field"><span>评论数</span><input type="number" name="comments" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="s-field"><span>分享数</span><input type="number" name="shares" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="s-field"><span>收藏数</span><input type="number" name="saves" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="s-field"><span>涨粉数</span><input type="number" name="new_followers" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        </div>
+        <div class="s-perf-row">
+          <span class="s-perf-label">表现标签</span>
+          <div class="s-perf-group" id="s-perf-group">
+            <label class="s-perf"><input type="radio" name="performance" value="hit"><span>爆款</span></label>
+            <label class="s-perf"><input type="radio" name="performance" value="potential"><span>潜力</span></label>
+            <label class="s-perf"><input type="radio" name="performance" value="normal"><span>正常</span></label>
+            <label class="s-perf"><input type="radio" name="performance" value="low"><span>低效</span></label>
+            <label class="s-perf"><input type="radio" name="performance" value="abnormal"><span>异常</span></label>
+          </div>
         </div>
         <p class="s-hint">发布记录只用于登记，系统不会自动发布到 Instagram / Facebook / TikTok。</p>
       </section>
@@ -2405,20 +2494,36 @@ function scheduleBody() {
 </dialog>
 
 <dialog class="s-dialog" id="s-stash-view-dialog">
-  <div class="s-dialog-form">
+  <form class="s-dialog-form" id="s-stash-view-form" novalidate>
     <header class="s-dialog-head">
-      <div><h2 id="s-stash-view-title">文案内容</h2><p id="s-stash-view-sub"></p></div>
+      <div><h2 id="s-stash-view-title">编辑文案</h2><p id="s-stash-view-sub"></p></div>
       <button class="s-close" type="button" data-close aria-label="关闭">×</button>
     </header>
     <div class="s-dialog-scroll">
-      <section class="s-form-section"><h3>正文</h3><pre class="s-readonly" id="s-stash-view-caption"></pre></section>
-      <section class="s-form-section"><h3>平台提示词</h3><pre class="s-readonly" id="s-stash-view-prompt"></pre></section>
+      <div class="s-form-alert" data-alert hidden></div>
+      <div class="s-field-grid">
+        <label class="s-field"><span>发布平台 *</span><select name="platform" required>${platformOptions}</select></label>
+        <label class="s-field"><span>内容分类</span><select name="content_category"><option value="">未选分类</option>${categoryOptions}</select></label>
+        <label class="s-field"><span>制作形式</span><select name="content_format"><option value="">未指定</option>${formatOptions}</select></label>
+        <label class="s-field s-span-2"><span>内容标题 *</span><input name="title" maxlength="120" required placeholder="例如：夏日新品耳环上新预告"></label>
+        <label class="s-field s-span-2"><span>中文标题</span><input name="title_zh" maxlength="120" placeholder="英文标题的中文翻译（选填）"></label>
+        <label class="s-field s-span-2"><span>正文</span><textarea name="caption" rows="4" maxlength="2000" placeholder="写下这条内容的正文或要点"></textarea></label>
+        <label class="s-field s-span-2"><span>中文正文</span><textarea name="caption_zh" rows="3" maxlength="2000" placeholder="英文正文的中文翻译（选填）"></textarea></label>
+        <label class="s-field"><span>目标市场</span><select name="market_city">${marketOptions}</select></label>
+        <label class="s-field"><span>目标市场日期</span><input type="date" name="scheduled_date"></label>
+        <label class="s-field"><span>目标市场时间</span><input type="time" name="scheduled_time"></label>
+        ${tzPreview}
+        <label class="s-field s-span-2"><span>备注</span><input name="note" maxlength="1000" placeholder="例如：配合新品上新"></label>
+      </div>
+      <p class="s-hint">填写发布日期后会直接进入排期日历；留空则继续留在待制作。保存后已排期的记录也会显示最新文案。</p>
     </div>
     <footer class="s-dialog-foot">
+      <button class="btn btn-ghost s-danger" type="button" data-delete-stash>删除内容</button>
       <span class="s-foot-spacer"></span>
-      <button class="btn btn-primary" type="button" data-close>关闭</button>
+      <button class="btn btn-ghost" type="button" data-close>取消</button>
+      <button class="btn btn-primary" type="submit" data-save>保存修改</button>
     </footer>
-  </div>
+  </form>
 </dialog>
 
 <dialog class="s-dialog" id="s-day-dialog">
@@ -2433,6 +2538,39 @@ function scheduleBody() {
       <button class="btn btn-ghost" type="button" data-close>关闭</button>
     </footer>
   </div>
+</dialog>
+
+<dialog class="s-dialog" id="s-plan-dialog">
+  <form class="s-dialog-form" id="s-plan-form" novalidate>
+    <header class="s-dialog-head">
+      <div><h2>新建发布计划</h2><p>填写内容并选择日期，保存后会出现在排期日历中。</p></div>
+      <button class="s-close" type="button" data-close aria-label="关闭">×</button>
+    </header>
+    <div class="s-dialog-scroll">
+      <div class="s-form-alert" data-alert hidden></div>
+      <div class="s-field-grid">
+        <label class="s-field"><span>发布平台 *</span><select name="platform" required>${platformOptions}</select></label>
+        <label class="s-field"><span>内容分类</span><select name="content_category" data-category-select>${categoryOptionsHtml("")}</select></label>
+        <label class="s-field" data-category-custom hidden><span>自定义分类</span><input name="content_category_custom" maxlength="40" placeholder="输入自定义分类名称"></label>
+        <label class="s-field"><span>制作形式</span><select name="content_format"><option value="">未指定</option>${formatOptions}</select></label>
+        <label class="s-field s-span-2"><span>内容标题 *</span><input name="title" maxlength="120" placeholder="例如：夏日新品耳环上新预告"></label>
+        <label class="s-field s-span-2"><span>中文标题</span><input name="title_zh" maxlength="120" placeholder="英文标题的中文翻译（选填）"></label>
+        <label class="s-field s-span-2"><span>内容正文（可选）</span><textarea name="caption" rows="4" maxlength="2000" placeholder="可以先记下内容要点，发布前再补充文案"></textarea></label>
+        <label class="s-field s-span-2"><span>中文正文</span><textarea name="caption_zh" rows="3" maxlength="2000" placeholder="英文正文的中文翻译（选填）"></textarea></label>
+        <label class="s-field"><span>目标市场 *</span><select name="market_city">${marketOptions}</select></label>
+        <label class="s-field"><span>目标市场日期 *</span><input type="date" name="scheduled_date" required></label>
+        <label class="s-field"><span>目标市场时间</span><input type="time" name="scheduled_time"></label>
+        ${tzPreview}
+        <label class="s-field s-span-2"><span>备注</span><input name="note" maxlength="1000" placeholder="例如：配合新品上新"></label>
+      </div>
+      <p class="s-hint">保存后可在日历中拖拽调整日期，点击卡片可查看详情或标记已发布。</p>
+    </div>
+    <footer class="s-dialog-foot">
+      <span class="s-foot-spacer"></span>
+      <button class="btn btn-ghost" type="button" data-close>取消</button>
+      <button class="btn btn-primary" type="submit" data-save>保存发布计划</button>
+    </footer>
+  </form>
 </dialog>`;
 }
 
@@ -3090,6 +3228,11 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
 
   if (!memberId) return fail(401, "not_logged_in", "请先输入会员访问码。");
 
+  // 排期相关请求前确保历史行已换算为 UTC（生产加列后的惰性回填，幂等）
+  if (path.startsWith("/api/member/social/schedules") || path === "/api/member/social/summary") {
+    await ensureScheduleUtcBackfill(env, memberId);
+  }
+
   const writeGuard = () => {
     if (!originAllowed(request)) return fail(403, "forbidden_origin", "请求来源不被允许。");
     return null;
@@ -3352,9 +3495,19 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
 
   /* ---------------- 工作台统计 ---------------- */
   if (path === "/api/member/social/summary" && method === "GET") {
-    const now = new Date().toISOString();
-    const monthStart = now.slice(0, 7) + "-01"; // YYYY-MM-01
-    const [brands, cases, planned, published, recentCases, recentSchedules] = await Promise.all([
+    // 以中国时区计算“今天/本周”，避免 UTC 边界把周一凌晨算到上一周
+    const shanghai = new Date(Date.now() + 8 * 3600 * 1000);
+    const pad2 = (n) => (n < 10 ? "0" : "") + n;
+    const ymd = (d) =>
+      `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    const mondayOffset = (shanghai.getUTCDay() + 6) % 7;
+    const weekStart = ymd(new Date(shanghai.getTime() - mondayOffset * 86400000));
+    const weekEnd = ymd(new Date(shanghai.getTime() + (6 - mondayOffset) * 86400000));
+    // 本周（北京时间）对应的 UTC 区间，周历/首页/排期页共用同一口径
+    const weekUtcFrom = TZ.beijingDayStartUtc(weekStart);
+    const weekUtcTo = TZ.beijingDayStartUtc(TZ.addDays(weekEnd, 1));
+
+    const [brands, cases, weekPlanned, planned, published, upcoming, recentCases] = await Promise.all([
       env.DB.prepare(
         "SELECT COUNT(*) AS n FROM social_brands WHERE member_id = ? AND status = 'active'"
       ).bind(memberId).first(),
@@ -3362,23 +3515,33 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
         "SELECT COUNT(*) AS n FROM social_trends WHERE member_id = ? AND source_type = 'manual' AND status = 'active'"
       ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_post_schedules WHERE member_id = ? AND status = 'planned'"
+        `SELECT COUNT(*) AS n FROM social_post_schedules s
+           JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
+          WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.status = 'planned'
+            AND s.scheduled_at_utc >= ? AND s.scheduled_at_utc < ?`
+      ).bind(memberId, weekUtcFrom, weekUtcTo).first(),
+      env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM social_post_schedules s
+           JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
+          WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.status = 'planned'`
       ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_post_schedules WHERE member_id = ? AND status = 'published' AND created_at >= ?"
-      ).bind(memberId, monthStart).first(),
+        `SELECT COUNT(*) AS n FROM social_post_schedules s
+           JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
+          WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.status = 'published'`
+      ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT st.*, b.name AS brand_name FROM social_trends st" +
-        " LEFT JOIN social_brands b ON b.id = st.brand_id AND b.member_id = st.member_id" +
-        " WHERE st.member_id = ? AND st.source_type = 'manual' AND st.status = 'active'" +
-        " ORDER BY st.collected_at DESC LIMIT 3"
-      ).bind(memberId).all(),
+        `SELECT s.id, s.scheduled_date, s.scheduled_time, s.scheduled_at_utc, s.market_city, s.status, po.title AS post_title, po.platform
+           FROM social_post_schedules s
+           JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
+          WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.status IN ('planned', 'published')
+            AND s.scheduled_at_utc >= ? AND s.scheduled_at_utc < ?
+          ORDER BY s.scheduled_at_utc ASC, s.id ASC
+          LIMIT 50`
+      ).bind(memberId, weekUtcFrom, weekUtcTo).all(),
       env.DB.prepare(
-        "SELECT ps.*, b.name AS brand_name FROM social_post_schedules ps" +
-        " LEFT JOIN social_brands b ON b.id = ps.brand_id AND b.member_id = ps.member_id" +
-        " WHERE ps.member_id = ?" +
-        " ORDER BY CASE ps.status WHEN 'planned' THEN 0 WHEN 'published' THEN 1 ELSE 2 END, ps.scheduled_date DESC" +
-        " LIMIT 3"
+        "SELECT * FROM social_trends WHERE member_id = ? AND source_type = 'manual' AND status = 'active'" +
+        " ORDER BY collected_at DESC, id DESC LIMIT 4"
       ).bind(memberId).all(),
     ]);
     return json({
@@ -3386,21 +3549,40 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       stats: {
         brands: Number(brands ? brands.n : 0),
         cases: Number(cases ? cases.n : 0),
+        week_planned: Number(weekPlanned ? weekPlanned.n : 0),
         planned: Number(planned ? planned.n : 0),
         published: Number(published ? published.n : 0),
       },
-      recent_cases: (recentCases.results || []).map((r) => ({
-        id: r.id, title: r.title || r.summary || "未命名案例",
-        platform: r.platform || "other", hashtags: r.hashtags || "",
-        source_url: r.source_url, collected_at: r.collected_at,
-        likes: r.likes || 0, comments: r.comments || 0, views: r.views || 0,
-        brand_name: r.brand_name || "",
-      })),
-      recent_schedules: (recentSchedules.results || []).map((r) => ({
-        id: r.id, status: r.status, platform: r.platform,
-        scheduled_date: r.scheduled_date, published_at: r.published_at || "",
-        brand_name: r.brand_name || "", post_id: r.post_id,
-      })),
+      week: { from: weekStart, to: weekEnd },
+      upcoming: (upcoming.results || []).map((r) => {
+        const bj = r.scheduled_at_utc ? TZ.utcToBeijing(r.scheduled_at_utc) : { date: r.scheduled_date, time: r.scheduled_time || "" };
+        return {
+          id: Number(r.id),
+          scheduled_date: bj.date,
+          scheduled_time: bj.time,
+          local_date: r.scheduled_date,
+          local_time: r.scheduled_time || "",
+          market_city_label: TZ.cityLabel(r.market_city || ""),
+          status: r.status,
+          post_title: r.post_title || "未命名文案",
+          platform: r.platform || "other",
+        };
+      }),
+      recent_cases: (recentCases.results || []).map((row) => {
+        const item = trendDto(row);
+        return {
+          id: item.id,
+          title: item.title || item.summary || "未命名案例",
+          platform: item.platform,
+          industry: item.industry,
+          hashtags: item.hashtags,
+          hook: item.hook,
+          cover_image: item.cover_image,
+          source_url: item.source_url,
+          collected_at: item.collected_at,
+          published_at: item.published_at,
+        };
+      }),
     });
   }
 
@@ -3510,8 +3692,8 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       const row = await env.DB.prepare(
         `INSERT INTO social_posts
           (member_id, topic_id, product_id, platform, content_type, content_category, content_format,
-           title, caption, hashtags, cta, media_brief, prompt_text, ai_result, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           title, title_zh, caption, caption_zh, hashtags, cta, media_brief, prompt_text, ai_result, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING *`
       )
         .bind(
@@ -3523,7 +3705,9 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
           v.content_category,
           v.content_format,
           title,
+          v.title_zh,
           v.caption,
+          v.caption_zh,
           v.hashtags,
           v.cta,
           v.media_brief,
@@ -3644,7 +3828,9 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
         content_format: body.content_format !== undefined ? body.content_format : existing.content_format,
         status: body.status !== undefined ? body.status : existing.status,
         title: body.title !== undefined ? body.title : existing.title,
+        title_zh: body.title_zh !== undefined ? body.title_zh : existing.title_zh,
         caption: body.caption !== undefined ? body.caption : existing.caption,
+        caption_zh: body.caption_zh !== undefined ? body.caption_zh : existing.caption_zh,
         hashtags: body.hashtags !== undefined ? body.hashtags : existing.hashtags,
         cta: body.cta !== undefined ? body.cta : existing.cta,
         media_brief: body.media_brief !== undefined ? body.media_brief : existing.media_brief,
@@ -3674,7 +3860,7 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
         const row = await env.DB.prepare(
           `UPDATE social_posts SET
             topic_id = ?, product_id = ?, platform = ?, content_type = ?,
-            content_category = ?, content_format = ?, title = ?, caption = ?,
+            content_category = ?, content_format = ?, title = ?, title_zh = ?, caption = ?, caption_zh = ?,
             hashtags = ?, cta = ?, media_brief = ?, prompt_text = ?, ai_result = ?, status = ?, updated_at = ?
            WHERE id = ? AND member_id = ? AND status != 'deleted'
            RETURNING *`
@@ -3687,7 +3873,9 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
             v.content_category,
             v.content_format,
             v.title,
+            v.title_zh,
             v.caption,
+            v.caption_zh,
             v.hashtags,
             v.cta,
             v.media_brief,
@@ -3738,8 +3926,11 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     const status = clampText(url.searchParams.get("status"), 20);
     const includeCanceled = url.searchParams.get("include_canceled") === "1";
 
-    const where = ["s.member_id = ?", "s.deleted_at IS NULL", "s.scheduled_date BETWEEN ? AND ?"];
-    const args = [memberId, from, to];
+    // from/to 为北京时间日历日期，换算成 UTC 区间后过滤，保证周历/月历按北京时间展示
+    const utcFrom = TZ.beijingDayStartUtc(from);
+    const utcTo = TZ.beijingDayStartUtc(TZ.addDays(to, 1));
+    const where = ["s.member_id = ?", "s.deleted_at IS NULL", "s.scheduled_at_utc >= ? AND s.scheduled_at_utc < ?"];
+    const args = [memberId, utcFrom, utcTo];
     if (status && SCHEDULE_STATUSES.includes(status)) {
       where.push("s.status = ?");
       args.push(status);
@@ -3752,7 +3943,7 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     }
     const rows = await env.DB.prepare(
       `${SCHEDULE_SELECT} WHERE ${where.join(" AND ")}
-       ORDER BY s.scheduled_date ASC, COALESCE(s.scheduled_time, '00:00') ASC, s.id ASC`
+       ORDER BY s.scheduled_at_utc ASC, s.id ASC`
     ).bind(...args).all();
     return json({ ok: true, items: (rows.results || []).map(scheduleDto), from, to });
   }
@@ -3762,22 +3953,23 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     const to = clampText(url.searchParams.get("to"), 10);
     if (!isValidDateStr(from) || !isValidDateStr(to)) return fail(400, "invalid_date", "日期范围不正确。");
     if (from > to) return fail(400, "invalid_range", "开始日期不能晚于结束日期。");
+    // 按北京时间日期聚合（夏令时会导致同一 UTC 日落在不同北京日，不能直接用 SQL 日期分组）
+    const utcFrom = TZ.beijingDayStartUtc(from);
+    const utcTo = TZ.beijingDayStartUtc(TZ.addDays(to, 1));
     const rows = await env.DB.prepare(
-      `SELECT s.scheduled_date AS date,
-              SUM(CASE WHEN s.status = 'planned' THEN 1 ELSE 0 END) AS planned,
-              SUM(CASE WHEN s.status = 'published' THEN 1 ELSE 0 END) AS published,
-              SUM(CASE WHEN s.status = 'canceled' THEN 1 ELSE 0 END) AS canceled
+      `SELECT s.scheduled_at_utc AS utc, s.status
          FROM social_post_schedules s
          JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
-        WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.scheduled_date BETWEEN ? AND ?
-        GROUP BY s.scheduled_date ORDER BY s.scheduled_date`
-    ).bind(memberId, from, to).all();
-    return json({ ok: true, items: (rows.results || []).map((r) => ({
-      date: r.date,
-      planned: Number(r.planned || 0),
-      published: Number(r.published || 0),
-      canceled: Number(r.canceled || 0),
-    })) });
+        WHERE s.member_id = ? AND s.deleted_at IS NULL
+          AND s.scheduled_at_utc >= ? AND s.scheduled_at_utc < ?`
+    ).bind(memberId, utcFrom, utcTo).all();
+    const byDay = {};
+    for (const r of rows.results || []) {
+      const day = TZ.utcToBeijing(r.utc).date;
+      if (!byDay[day]) byDay[day] = { date: day, planned: 0, published: 0, canceled: 0 };
+      if (byDay[day][r.status] !== undefined) byDay[day][r.status]++;
+    }
+    return json({ ok: true, items: Object.values(byDay).sort((a, b) => a.date < b.date ? -1 : 1) });
   }
 
   if (path === "/api/member/social/schedules/stash" && method === "GET") {
@@ -3836,6 +4028,65 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     });
   }
 
+  // 已发布内容汇总：按发布时间倒序，支持搜索、平台与月份筛选
+  if (path === "/api/member/social/schedules/published" && method === "GET") {
+    const q = clampText(url.searchParams.get("q"), 80);
+    const platform = clampText(url.searchParams.get("platform"), 20);
+    const month = clampText(url.searchParams.get("month"), 7);
+    const page = asPositiveInt(url.searchParams.get("page"), 1);
+    const pageSize = Math.min(asPositiveInt(url.searchParams.get("page_size"), 20), 100);
+    const where = ["s.member_id = ?", "s.deleted_at IS NULL", "s.status = 'published'"];
+    const args = [memberId];
+    if (platform && SOCIAL_PLATFORMS.includes(platform)) {
+      where.push("po.platform = ?");
+      args.push(platform);
+    }
+    if (/^\d{4}-\d{2}$/.test(month)) {
+      // 月份筛选按北京时间月份
+      const y = Number(month.slice(0, 4));
+      const m = Number(month.slice(5, 7));
+      const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+      where.push("s.scheduled_at_utc >= ? AND s.scheduled_at_utc < ?");
+      args.push(TZ.beijingDayStartUtc(`${month}-01`), TZ.beijingDayStartUtc(nextMonth));
+    }
+    if (q) {
+      where.push("(po.title LIKE ? OR po.caption LIKE ? OR s.published_url LIKE ?)");
+      const like = `%${q}%`;
+      args.push(like, like, like);
+    }
+    const whereSql = where.join(" AND ");
+    const [rows, totalRow, monthRows] = await Promise.all([
+      env.DB.prepare(
+        `${SCHEDULE_SELECT} WHERE ${whereSql}
+         ORDER BY COALESCE(s.published_at, s.scheduled_at_utc) DESC, s.id DESC
+         LIMIT ? OFFSET ?`
+      ).bind(...args, pageSize, (page - 1) * pageSize).all(),
+      env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM social_post_schedules s
+           JOIN social_posts po ON po.id = s.post_id AND po.member_id = s.member_id AND po.status != 'deleted'
+          WHERE ${whereSql}`
+      ).bind(...args).first(),
+      env.DB.prepare(
+        `SELECT s.scheduled_at_utc AS utc FROM social_post_schedules s
+          WHERE s.member_id = ? AND s.deleted_at IS NULL AND s.status = 'published'
+            AND s.scheduled_at_utc IS NOT NULL`
+      ).bind(memberId).all(),
+    ]);
+    const monthSet = new Set();
+    for (const r of monthRows.results || []) {
+      const m = TZ.utcToBeijing(r.utc).date.slice(0, 7);
+      if (m) monthSet.add(m);
+    }
+    return json({
+      ok: true,
+      items: (rows.results || []).map(scheduleDto),
+      total: Number(totalRow ? totalRow.n : 0),
+      page,
+      page_size: pageSize,
+      months: [...monthSet].sort().reverse(),
+    });
+  }
+
   if (path === "/api/member/social/schedules" && method === "POST") {
     const guard = writeGuard();
     if (guard) return guard;
@@ -3847,7 +4098,15 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     if (!isValidDateStr(scheduledDate)) return fail(400, "invalid_date", "排期日期不正确。");
     const rawTime = clampText(body.scheduled_time, 5);
     if (rawTime && !isValidTimeStr(rawTime)) return fail(400, "invalid_time", "排期时间不正确。");
-    const timezone = clampText(body.timezone, 40) || "Asia/Shanghai";
+    // 目标市场城市 + 当地日期时间 → UTC（自动处理夏令时、跨日）。
+    // 未选城市但显式传了 timezone 时尊重原时区；两者都缺省才默认纽约。
+    const cityInput = clampText(body.market_city, 40);
+    const fallbackIana = cityInput ? undefined : (clampText(body.timezone, 40) || undefined);
+    const resolved = resolveMarketSchedule(scheduledDate, rawTime, cityInput, fallbackIana);
+    if (resolved.error) return fail(422, "invalid_local_time", resolved.error);
+    const timezone = resolved.iana;
+    const marketCity = resolved.cityKey;
+    const scheduledUtc = resolved.utc;
     const note = clampText(body.note, 1000);
     const post = await env.DB.prepare(
       "SELECT id, platform FROM social_posts WHERE id = ? AND member_id = ? AND status != 'deleted'"
@@ -3855,19 +4114,18 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     if (!post) return fail(404, "not_found", "平台文案不存在。");
     const dup = await env.DB.prepare(
       `SELECT id FROM social_post_schedules
-        WHERE member_id = ? AND post_id = ? AND scheduled_date = ?
-          AND COALESCE(scheduled_time, '') = COALESCE(?, '')
-          AND timezone = ? AND status != 'canceled' AND deleted_at IS NULL`
-    ).bind(memberId, postId, scheduledDate, rawTime, timezone).first();
+        WHERE member_id = ? AND post_id = ? AND scheduled_at_utc = ?
+          AND status != 'canceled' AND deleted_at IS NULL`
+    ).bind(memberId, postId, scheduledUtc).first();
     if (dup) return fail(409, "duplicate_schedule", "该文案在相同日期与时间已有排期。");
     const now = nowIso();
     try {
       const row = await env.DB.prepare(
         `INSERT INTO social_post_schedules
-          (member_id, post_id, scheduled_date, scheduled_time, timezone, status, note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'planned', ?, ?, ?)
+          (member_id, post_id, scheduled_date, scheduled_time, timezone, market_city, scheduled_at_utc, status, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?)
          RETURNING id`
-      ).bind(memberId, postId, scheduledDate, rawTime || null, timezone, note || null, now, now).first();
+      ).bind(memberId, postId, scheduledDate, rawTime || null, timezone, marketCity, scheduledUtc, note || null, now, now).first();
       const full = await env.DB.prepare(`${SCHEDULE_SELECT} WHERE s.id = ? AND s.member_id = ? AND s.deleted_at IS NULL`)
         .bind(row.id, memberId).first();
       logEvent("schedule", row.id, "create", null, scheduledDate);
@@ -3917,10 +4175,29 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     const externalPostId = clampText(body.external_post_id, 200);
     const note = body.note !== undefined ? clampText(body.note, 1000) : existing.note;
     const publishNote = body.publish_note !== undefined ? clampText(body.publish_note, 1000) : existing.publish_note;
+    // 发布效果数据：非负整数；表现标签限定五档，可清空
+    const toCount = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    };
+    const statKeys = ["views", "likes", "comments", "shares", "saves", "new_followers"];
+    const stats = {};
+    for (const key of statKeys) {
+      stats[key] = body[key] !== undefined ? toCount(body[key]) : Number(existing[key] || 0);
+    }
+    const PERFORMANCE_TAGS = ["hit", "potential", "normal", "low", "abnormal"];
+    const performance = body.performance !== undefined ? String(body.performance || "") : (existing.performance || "");
+    if (performance && !PERFORMANCE_TAGS.includes(performance)) return fail(400, "invalid_input", "表现标签不正确。");
     await env.DB.prepare(
       `UPDATE social_post_schedules SET status = 'published', published_at = ?, published_url = ?,
-        external_post_id = ?, note = ?, publish_note = ?, updated_at = ? WHERE id = ? AND member_id = ?`
-    ).bind(publishedAt, publishedUrl, externalPostId, note, publishNote, nowIso(), id, memberId).run();
+        external_post_id = ?, note = ?, publish_note = ?,
+        views = ?, likes = ?, comments = ?, shares = ?, saves = ?, new_followers = ?, performance = ?, updated_at = ?
+        WHERE id = ? AND member_id = ?`
+    ).bind(
+      publishedAt, publishedUrl, externalPostId, note, publishNote,
+      stats.views, stats.likes, stats.comments, stats.shares, stats.saves, stats.new_followers, performance,
+      nowIso(), id, memberId
+    ).run();
     logEvent("schedule", id, "publish", existing.status, existing.scheduled_date);
     const full = await env.DB.prepare(`${SCHEDULE_SELECT} WHERE s.id = ? AND s.member_id = ? AND s.deleted_at IS NULL`)
       .bind(id, memberId).first();
@@ -3950,7 +4227,12 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       if (!isValidDateStr(scheduledDate)) return fail(400, "invalid_date", "排期日期不正确。");
       const rawTime = body.scheduled_time !== undefined ? clampText(body.scheduled_time, 5) : (existing.scheduled_time || "");
       if (rawTime && !isValidTimeStr(rawTime)) return fail(400, "invalid_time", "排期时间不正确。");
-      const timezone = body.timezone !== undefined ? (clampText(body.timezone, 40) || "Asia/Shanghai") : (existing.timezone || "Asia/Shanghai");
+      const cityInput = body.market_city !== undefined ? clampText(body.market_city, 40) : (existing.market_city || "");
+      const resolved = resolveMarketSchedule(scheduledDate, rawTime, cityInput, existing.timezone || "Asia/Shanghai");
+      if (resolved.error) return fail(422, "invalid_local_time", resolved.error);
+      const timezone = resolved.iana;
+      const marketCity = resolved.cityKey;
+      const scheduledUtc = resolved.utc;
       const note = body.note !== undefined ? clampText(body.note, 1000) : existing.note;
       const publishedAt = body.published_at !== undefined ? clampText(body.published_at, 40) : existing.published_at;
       const publishedUrl = body.published_url !== undefined ? clampText(body.published_url, 500) : existing.published_url;
@@ -3961,17 +4243,16 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       }
       const dup = await env.DB.prepare(
         `SELECT id FROM social_post_schedules
-          WHERE member_id = ? AND post_id = ? AND scheduled_date = ?
-            AND COALESCE(scheduled_time, '') = COALESCE(?, '')
-            AND timezone = ? AND status != 'canceled' AND deleted_at IS NULL AND id != ?`
-      ).bind(memberId, existing.post_id, scheduledDate, rawTime, timezone, id).first();
+          WHERE member_id = ? AND post_id = ? AND scheduled_at_utc = ?
+            AND status != 'canceled' AND deleted_at IS NULL AND id != ?`
+      ).bind(memberId, existing.post_id, scheduledUtc, id).first();
       if (dup) return fail(409, "duplicate_schedule", "该文案在相同日期与时间已有排期。");
       try {
         await env.DB.prepare(
-          `UPDATE social_post_schedules SET scheduled_date = ?, scheduled_time = ?, timezone = ?, note = ?,
+          `UPDATE social_post_schedules SET scheduled_date = ?, scheduled_time = ?, timezone = ?, market_city = ?, scheduled_at_utc = ?, note = ?,
             published_at = ?, published_url = ?, external_post_id = ?, publish_note = ?, updated_at = ?
            WHERE id = ? AND member_id = ? AND deleted_at IS NULL`
-        ).bind(scheduledDate, rawTime || null, timezone, note, publishedAt || null, publishedUrl || null, externalPostId || null, publishNote || null, nowIso(), id, memberId).run();
+        ).bind(scheduledDate, rawTime || null, timezone, marketCity, scheduledUtc, note, publishedAt || null, publishedUrl || null, externalPostId || null, publishNote || null, nowIso(), id, memberId).run();
         logEvent("schedule", id, "update", existing.scheduled_date, scheduledDate);
         const full = await env.DB.prepare(`${SCHEDULE_SELECT} WHERE s.id = ? AND s.member_id = ? AND s.deleted_at IS NULL`)
           .bind(id, memberId).first();
@@ -4061,10 +4342,32 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       .bind(...args, pageSize, (page - 1) * pageSize)
       .all();
 
+    const listRows = await attachBrandDnaStats(env, memberId, rows.results || []);
+    // 品牌 Logo 存在 Brand DNA 的 basic.logo_url 字段，列表页一次性取出，避免逐品牌查询
+    const logoMap = new Map();
+    const ids = listRows.map((row) => row.id).filter((v) => v > 0);
+    if (ids.length) {
+      const dnaRows = await env.DB.prepare(
+        `SELECT brand_id, data FROM social_brand_dna
+          WHERE member_id = ? AND brand_id IN (${ids.map(() => "?").join(",")})`
+      )
+        .bind(memberId, ...ids)
+        .all();
+      for (const dnaRow of dnaRows.results || []) {
+        try {
+          const parsed = JSON.parse(dnaRow.data || "{}");
+          const field = parsed && parsed.fields ? parsed.fields["basic.logo_url"] : null;
+          const value = field && typeof field.value === "string" ? field.value.trim() : "";
+          if (value) logoMap.set(Number(dnaRow.brand_id), value.slice(0, 500));
+        } catch {
+          /* 忽略损坏的 DNA 数据，不影响列表 */
+        }
+      }
+    }
     return json({
       ok: true,
-      items: (await attachBrandDnaStats(env, memberId, rows.results || [])).map((row) =>
-        brandDto({ ...row, source_snapshot: "" })
+      items: listRows.map((row) =>
+        brandDto({ ...row, source_snapshot: "", logo_url: logoMap.get(Number(row.id)) || "" })
       ),
       total: Number(totalRow ? totalRow.n : 0),
       page,
@@ -5344,9 +5647,9 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
       }
     }
     if (q) {
-      where.push("(t.title LIKE ? OR t.summary LIKE ? OR t.hashtags LIKE ? OR t.source_name LIKE ?)");
+      where.push("(t.title LIKE ? OR t.summary LIKE ? OR t.hashtags LIKE ? OR t.note LIKE ? OR t.source_name LIKE ?)");
       const like = `%${q}%`;
-      args.push(like, like, like, like);
+      args.push(like, like, like, like, like);
     }
     if (platform && TREND_PLATFORMS.includes(platform)) {
       where.push("t.platform = ?");
@@ -6109,8 +6412,9 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
     let title = clampText(body.title, 300);
     let summary = clampText(body.summary, 1200);
     let publishedAt = clampText(body.published_at, 40);
+    let coverImage = clampText(body.cover_image, 500);
     let metadataStatus = "not_requested";
-    if (!title || !summary) {
+    if (!title || !summary || !coverImage) {
       const metadata = await fetchPublicMetadata(normalized.url, {
         fetchImpl: env.TREND_FETCH || undefined,
         allowLocal: env.TREND_ALLOW_LOCAL_METADATA === "1",
@@ -6119,11 +6423,13 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
         title = title || metadata.title || "";
         summary = summary || metadata.summary || "";
         publishedAt = publishedAt || metadata.published_at || "";
+        coverImage = coverImage || metadata.cover_image || "";
         metadataStatus = "ok";
       } else {
         metadataStatus = metadata.error || "unavailable";
       }
     }
+    const hook = clampText(body.hook, 40);
     const contentFormat = CONTENT_FORMATS.includes(String(body.content_format || ""))
       ? String(body.content_format)
       : "other";
@@ -6138,7 +6444,7 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
          external_id, title, summary, country, industry, hashtags, content_format, published_at, collected_at,
          views, likes, comments, note, visibility, submitted_by, collection_status, error_message, raw_json,
          status, created_at, updated_at)
-       VALUES (?, ?, 'manual', ?, 'manual', ?, ?, ?, '', ?, ?, '', ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, 'success', '', '', 'active', ?, ?)
+       VALUES (?, ?, 'manual', ?, 'manual', ?, ?, ?, '', ?, ?, '', ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, 'success', '', ?, 'active', ?, ?)
        RETURNING *`
     )
       .bind(
@@ -6158,6 +6464,7 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
         clampText(body.note, 1000),
         visibility,
         memberId,
+        JSON.stringify({ hook, cover_image: coverImage }),
         timestamp,
         timestamp
       )
@@ -6204,10 +6511,22 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
                 .slice(0, 12)
             )
           : existing.hashtags;
+      // Hook / 封面保存在 raw_json，未传入时沿用旧值
+      let rawExtra = {};
+      if (existing.raw_json) {
+        try {
+          const parsed = JSON.parse(existing.raw_json);
+          if (parsed && typeof parsed === "object") rawExtra = parsed;
+        } catch {
+          rawExtra = {};
+        }
+      }
+      if (body.hook !== undefined) rawExtra.hook = clampText(body.hook, 40);
+      if (body.cover_image !== undefined) rawExtra.cover_image = clampText(body.cover_image, 500);
       const row = await env.DB.prepare(
         `UPDATE social_trends SET
            platform = ?, title = ?, summary = ?, industry = ?, hashtags = ?, content_format = ?,
-           published_at = ?, note = ?, visibility = ?, updated_at = ?
+           published_at = ?, note = ?, visibility = ?, raw_json = ?, updated_at = ?
          WHERE id = ? AND member_id = ? AND source_type = 'manual' AND status = 'active'
          RETURNING *`
       )
@@ -6221,6 +6540,7 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
           body.published_at !== undefined ? clampText(body.published_at, 40) : existing.published_at,
           body.note !== undefined ? clampText(body.note, 1000) : existing.note,
           visibility,
+          JSON.stringify(rawExtra),
           nowIso(),
           id,
           memberId
