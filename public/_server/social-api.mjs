@@ -1534,37 +1534,22 @@ const PAGE_META = {
   "/member/app/social/": {
     title: "社媒工作台",
     file: "home",
-    desc: "产品资料与 AI 选题规划，一个工作台完成内容策划的第一步。",
-  },
-  "/member/app/social/products/": {
-    title: "产品资料",
-    file: "products",
-    desc: "把产品卖点、受众和关键词整理成 AI 可以直接使用的内容素材。",
+    desc: "整理品牌资料、收藏热门案例、排期发布社媒内容。",
   },
   "/member/app/social/brands/": {
-    title: "品牌全案",
+    title: "品牌资料",
     file: "brands",
-    desc: "整理品牌定位、故事与表达规范，让选题、文案和画面保持统一。",
+    desc: "记录品牌定位、故事、语气和关键词，为内容创作提供一致背景。",
   },
-  "/member/app/social/topics/": {
-    title: "AI 选题规划",
-    file: "topics",
-    desc: "生成结构化选题任务提示词，把 ChatGPT 的结果保存回工作台。",
-  },
-  "/member/app/social/posts/": {
-    title: "平台文案",
-    file: "posts",
-    desc: "Instagram、Facebook、TikTok 文案独立管理，互不覆盖。",
+  "/member/app/social/cases/": {
+    title: "热门内容收藏",
+    file: "cases",
+    desc: "收藏社媒上的爆款帖子、视频和案例，按分类和标签整理参考素材。",
   },
   "/member/app/social/schedule/": {
-    title: "内容排期",
+    title: "发布排期",
     file: "schedule",
-    desc: "暂存未排期文案，用周历与月历安排发布节奏，记录发布结果。",
-  },
-  "/member/app/social/trends/": {
-    title: "市场趋势情报",
-    file: "trends",
-    desc: "按品牌整理趋势采集条件，沉淀共享案例与个人参考案例，为选题和文案提供真实依据。",
+    desc: "把文案安排到发布日历，记录发布状态和结果。",
   },
 };
 
@@ -1576,25 +1561,20 @@ export function socialPageScripts(pathname) {
   const meta = PAGE_META[pathname];
   if (!meta) return [];
   const scripts = ["/assets/js/social/core.js"];
-  // Word 导入在产品资料、品牌全案页加载，避免其他页面增加体积
-  if (meta.file === "products" || meta.file === "brands") scripts.push("/assets/vendor/mammoth.browser.min.js");
-  // 创作资料整理弹窗在选题、文案、产品页共用
-  if (meta.file === "products" || meta.file === "topics" || meta.file === "posts") {
-    scripts.push("/assets/js/social/brief.js");
-  }
-  scripts.push(`/assets/js/social/${meta.file}.js`);
+  // Word 导入 / JSON 导出仅品牌资料页需要
+  if (meta.file === "brands") scripts.push("/assets/vendor/mammoth.browser.min.js");
+  // cases 页无独立 JS，复用 home.js 的 summary + 列表加载逻辑
+  const pageJs = meta.file === "cases" ? "home" : meta.file;
+  scripts.push(`/assets/js/social/${pageJs}.js`);
   return scripts;
 }
 
 function sTabs(active) {
   const items = [
     ["home", "/member/app/social/", "工作台"],
-    ["brands", "/member/app/social/brands/", "品牌全案"],
-    ["products", "/member/app/social/products/", "产品资料"],
-    ["topics", "/member/app/social/topics/", "AI 选题"],
-    ["posts", "/member/app/social/posts/", "平台文案"],
-    ["schedule", "/member/app/social/schedule/", "内容排期"],
-    ["trends", "/member/app/social/trends/", "趋势情报"],
+    ["brands", "/member/app/social/brands/", "品牌资料"],
+    ["cases", "/member/app/social/cases/", "热门收藏"],
+    ["schedule", "/member/app/social/schedule/", "发布排期"],
   ];
   return `<nav class="s-tabs" aria-label="社媒工作台导航">${items
     .map(
@@ -1608,11 +1588,8 @@ export function renderSocialPage(pathname, member) {
   const meta = PAGE_META[pathname] || PAGE_META["/member/app/social/"];
   let body;
   if (meta.file === "brands") body = brandsBody(member);
-  else if (meta.file === "products") body = productsBody(member);
-  else if (meta.file === "topics") body = topicsBody(member);
-  else if (meta.file === "posts") body = postsBody(member);
+  else if (meta.file === "cases") body = casesBody(member);
   else if (meta.file === "schedule") body = scheduleBody(member);
-  else if (meta.file === "trends") body = trendsBody(member);
   else body = homeBody(member);
   return { title: meta.title, body: sTabs(meta.file) + body };
 }
@@ -1631,96 +1608,86 @@ function socialHead(title, desc, actions) {
 function homeBody(member) {
   return `${socialHead(
     "社媒内容工作台",
-    "先把品牌与产品资料整理清楚，再用 AI 选题规划把内容方向定下来。",
-    `<a class="btn btn-primary" href="/member/app/social/topics/?new=1">规划新选题</a>
-     <a class="btn btn-ghost" href="/member/app/social/products/?new=1">添加产品资料</a>`
+    "整理品牌资料，收藏热门案例，排期发布社媒内容。AI 选题、自动采集等功能即将开放。",
+    `<a class="btn btn-primary" href="/member/app/social/cases/?new=1">收藏新案例</a>
+     <a class="btn btn-ghost" href="/member/app/social/schedule/">进入发布排期</a>`
   )}
 <div class="s-stats" id="s-summary" data-member="${esc(member.member_code)}">
   <a class="s-stat" href="/member/app/social/brands/">
-    <span class="s-stat-label">品牌全案</span>
+    <span class="s-stat-label">品牌资料</span>
     <b data-stat="brands">–</b>
     <span class="s-stat-note">已整理品牌</span>
   </a>
-  <a class="s-stat" href="/member/app/social/products/">
-    <span class="s-stat-label">产品资料</span>
-    <b data-stat="products">–</b>
-    <span class="s-stat-note">已整理的产品</span>
+  <a class="s-stat" href="/member/app/social/cases/">
+    <span class="s-stat-label">收藏案例</span>
+    <b data-stat="cases">–</b>
+    <span class="s-stat-note">手动收藏</span>
   </a>
-  <a class="s-stat" href="/member/app/social/topics/">
-    <span class="s-stat-label">已规划选题</span>
-    <b data-stat="topics">–</b>
-    <span class="s-stat-note">全部选题</span>
+  <a class="s-stat" href="/member/app/social/schedule/?status=planned">
+    <span class="s-stat-label">待发布</span>
+    <b data-stat="planned">–</b>
+    <span class="s-stat-note">已排期未发</span>
   </a>
-  <a class="s-stat" href="/member/app/social/topics/?status=planned">
-    <span class="s-stat-label">待处理选题</span>
-    <b data-stat="pending">–</b>
-    <span class="s-stat-note">待处理 + 进行中</span>
-  </a>
-  <a class="s-stat" href="/member/app/social/topics/?status=used">
-    <span class="s-stat-label">已使用选题</span>
-    <b data-stat="used">–</b>
-    <span class="s-stat-note">已产出内容</span>
-  </a>
-  <a class="s-stat" href="/member/app/social/posts/?status=draft">
-    <span class="s-stat-label">待写文案</span>
-    <b data-stat="drafts">–</b>
-    <span class="s-stat-note">草稿状态</span>
+  <a class="s-stat" href="/member/app/social/schedule/?status=published">
+    <span class="s-stat-label">已发布</span>
+    <b data-stat="published">–</b>
+    <span class="s-stat-note">本月发布记录</span>
   </a>
 </div>
 
 <div class="s-columns">
   <section class="s-panel">
     <div class="s-panel-head">
-      <h2>最近添加的产品</h2>
-      <a href="/member/app/social/products/">查看全部</a>
+      <h2>最近收藏的案例</h2>
+      <a href="/member/app/social/cases/">查看全部</a>
     </div>
-    <div class="s-mini-list" id="s-recent-products">
+    <div class="s-mini-list" id="s-recent-cases">
       <div class="s-skeleton">加载中…</div>
     </div>
   </section>
   <section class="s-panel">
     <div class="s-panel-head">
-      <h2>最近规划的选题</h2>
-      <a href="/member/app/social/topics/">查看全部</a>
+      <h2>最近排期与发布</h2>
+      <a href="/member/app/social/schedule/">查看全部</a>
     </div>
-    <div class="s-mini-list" id="s-recent-topics">
+    <div class="s-mini-list" id="s-recent-schedules">
       <div class="s-skeleton">加载中…</div>
     </div>
   </section>
 </div>
 
 <section class="s-panel s-mt">
-  <div class="s-panel-head">
-    <h2>最近平台文案</h2>
-    <a href="/member/app/social/posts/">查看全部</a>
-  </div>
-  <div class="s-mini-list" id="s-recent-posts">
-    <div class="s-skeleton">加载中…</div>
+  <div class="s-panel-head"><h2>快捷入口</h2></div>
+  <div class="s-quick">
+    <a href="/member/app/social/brands/?new=1">
+      <b>添加品牌资料</b>
+      <span>记录品牌定位、故事和核心关键词</span>
+    </a>
+    <a href="/member/app/social/cases/?new=1">
+      <b>收藏热门内容</b>
+      <span>粘贴社媒帖子或视频链接，整理成参考案例</span>
+    </a>
+    <a href="/member/app/social/schedule/?new=1">
+      <b>新建发布排期</b>
+      <span>选择品牌、平台和日期，安排发布计划</span>
+    </a>
   </div>
 </section>
 
-<section class="s-panel">
-  <div class="s-panel-head"><h2>常用功能</h2></div>
+<section class="s-panel s-mt">
+  <div class="s-panel-head"><h2>即将开放</h2></div>
   <div class="s-quick">
-    <a href="/member/app/social/brands/?new=1">
-      <b>添加品牌全案</b>
-      <span>沉淀品牌定位、故事、语气与禁用词</span>
+    <a class="s-quick-disabled" href="#" aria-disabled="true">
+      <b>AI 选题与文案</b>
+      <span>待开发：基于品牌资料自动生成选题和文案</span>
     </a>
-    <a href="/member/app/social/products/?new=1">
-      <b>添加产品资料</b>
-      <span>整理卖点、目标客户、受众和关键词</span>
+    <a class="s-quick-disabled" href="#" aria-disabled="true">
+      <b>趋势自动采集</b>
+      <span>待开发：接入官方平台 API 自动拉取热门内容</span>
     </a>
-    <a href="/member/app/social/topics/?new=1">
-      <b>生成选题提示词</b>
-      <span>组合产品资料，生成可直接使用的 AI 任务</span>
-    </a>
-    <a href="/member/app/social/posts/">
-      <b>管理平台文案</b>
-      <span>IG / FB / TikTok 独立编辑，互不覆盖</span>
-    </a>
-    <a href="/member/app/social/trends/">
-      <b>查看市场趋势</b>
-      <span>按品牌整理趋势线索，浏览共享案例</span>
+    <a class="s-quick-disabled" href="#" aria-disabled="true">
+      <b>图片视频创作</b>
+      <span>待开发：AI 生成社媒素材</span>
     </a>
   </div>
 </section>`;
@@ -1741,8 +1708,8 @@ function brandsBody() {
   }).replace(/</g, "\\u003c");
   return `<script>window.BRAND_DNA_SCHEMA=${dnaSchema};</script>
 ${socialHead(
-    "品牌全案",
-    "把品牌定位、故事、语气与禁忌整理成统一背景，选题、文案和画面都会自动带上这份品牌资料。",
+    "品牌资料",
+    "记录品牌定位、故事、语气和关键词，为内容创作提供一致背景。",
     `<button class="btn btn-ghost" type="button" id="s-brand-import">导入 JSON</button>
      <button class="btn btn-ghost" type="button" id="s-brand-export-all">导出全部</button>
      <button class="btn btn-primary" type="button" id="s-brand-add">添加品牌</button>`
@@ -1761,7 +1728,7 @@ ${socialHead(
 <div class="s-card-grid" id="s-brand-list"></div>
 <div class="s-empty" id="s-brand-empty" hidden>
   <b>还没有品牌资料</b>
-  <p>先整理一个品牌，产品关联品牌后，AI 选题与文案会自动带入品牌背景。</p>
+  <p>先整理一个品牌，记录定位、故事和关键词，后面排期和收藏都会关联品牌。</p>
   <button class="btn btn-primary" type="button" data-brand-add>添加第一个品牌</button>
 </div>
 <div class="s-pager" id="s-brand-pager"></div>
@@ -1793,9 +1760,7 @@ ${socialHead(
       </details>
       <div class="s-brand-meta-row">
         <label class="s-field s-field-inline"><span>品牌状态</span><select name="status">${statusOptions}</select></label>
-        <span class="s-hint">每个字段可单独设置可信度、来源和确认记录；AI 推断不会计入已确认完成度。</span>
       </div>
-      <div class="s-dna-stats" id="s-brand-dna-stats"></div>
       <div class="s-dna-tabs" id="s-brand-dna-tabs" role="tablist"></div>
       <div class="s-dna-panels" id="s-brand-dna-panels"></div>
       <input type="hidden" name="name">
@@ -2241,6 +2206,68 @@ function postsBody() {
     </footer>
   </form>
 </dialog>`;
+}
+
+function casesBody() {
+  return `${socialHead(
+    "热门内容收藏",
+    "收藏社媒上的爆款帖子、视频和案例，按平台和分类整理成参考素材。",
+    `<a class="btn btn-primary" href="/member/app/social/trends/cases/?new=1">收藏新案例</a>`
+  )}
+<div class="s-toolbar">
+  <label class="s-search">
+    <input type="search" id="s-case-search" placeholder="搜索标题、链接或 hashtag" autocomplete="off">
+  </label>
+  <select id="s-case-platform" aria-label="按平台筛选">
+    <option value="">全部平台</option>
+    <option value="instagram">Instagram</option>
+    <option value="facebook">Facebook</option>
+    <option value="tiktok">TikTok</option>
+    <option value="youtube">YouTube</option>
+    <option value="x">X / Twitter</option>
+    <option value="other">其他</option>
+  </select>
+  <select id="s-case-category" aria-label="按分类筛选">
+    <option value="">全部分类</option>
+    <option value="产品展示">产品展示</option>
+    <option value="用户场景">用户场景</option>
+    <option value="教程干货">教程干货</option>
+    <option value="营销活动">营销活动</option>
+    <option value="节日节点">节日节点</option>
+    <option value="竞品参考">竞品参考</option>
+  </select>
+  <span class="s-toolbar-count" id="s-case-count"></span>
+</div>
+<div class="s-card-grid" id="s-case-list">
+  <div class="s-skeleton">加载中…</div>
+</div>
+<div class="s-empty" id="s-case-empty" hidden>
+  <b>还没有收藏案例</b>
+  <p>在社媒上看到好的帖子或视频，直接粘贴链接进来整理成参考素材。</p>
+  <button class="btn btn-primary" type="button" data-case-add>收藏第一个案例</button>
+</div>
+
+<style>
+.s-case-card { border: 1px solid var(--c-border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, box-shadow .15s; }
+.s-case-card:hover { border-color: var(--c-primary); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+.s-case-meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--c-muted); }
+.s-case-platform { padding: 2px 8px; border-radius: 12px; background: var(--c-muted-bg); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.s-case-platform.instagram { background: #ffeef4; color: #c62878; }
+.s-case-platform.facebook { background: #e8f0fe; color: #1a4cd1; }
+.s-case-platform.tiktok { background: #ffe9ec; color: #c2185b; }
+.s-case-platform.youtube { background: #fde8e8; color: #c62828; }
+.s-case-platform.x { background: #eef0f3; color: #333; }
+.s-case-platform.other { background: #eee; color: #666; }
+.s-case-title { font-weight: 600; line-height: 1.4; }
+.s-case-title a { color: inherit; text-decoration: none; }
+.s-case-title a:hover { color: var(--c-primary); }
+.s-case-summary { font-size: 13px; color: var(--c-muted); line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.s-case-hashtags { display: flex; flex-wrap: wrap; gap: 4px; }
+.s-case-hashtags span { font-size: 11px; color: var(--c-muted); }
+.s-case-stats { font-size: 12px; color: var(--c-muted); display: flex; gap: 12px; }
+.s-case-stats b { color: var(--c-text); font-weight: 600; }
+.s-case-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--c-border); font-size: 12px; }
+</style>`;
 }
 
 function scheduleBody() {
@@ -3325,48 +3352,55 @@ export async function handleSocialApi(request, env, ctx, url, session, helpers) 
 
   /* ---------------- 工作台统计 ---------------- */
   if (path === "/api/member/social/summary" && method === "GET") {
-    const [brands, products, topics, pending, used, drafts, recentProducts, recentTopics, recentPosts] = await Promise.all([
+    const now = new Date().toISOString();
+    const monthStart = now.slice(0, 7) + "-01"; // YYYY-MM-01
+    const [brands, cases, planned, published, recentCases, recentSchedules] = await Promise.all([
       env.DB.prepare(
         "SELECT COUNT(*) AS n FROM social_brands WHERE member_id = ? AND status = 'active'"
       ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_products WHERE member_id = ? AND status = 'active'"
+        "SELECT COUNT(*) AS n FROM social_trends WHERE member_id = ? AND source_type = 'manual' AND status = 'active'"
       ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_topics WHERE member_id = ? AND status != 'deleted'"
+        "SELECT COUNT(*) AS n FROM social_post_schedules WHERE member_id = ? AND status = 'planned'"
       ).bind(memberId).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_topics WHERE member_id = ? AND status IN ('planned','in_progress')"
-      ).bind(memberId).first(),
+        "SELECT COUNT(*) AS n FROM social_post_schedules WHERE member_id = ? AND status = 'published' AND created_at >= ?"
+      ).bind(memberId, monthStart).first(),
       env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_topics WHERE member_id = ? AND status = 'used'"
-      ).bind(memberId).first(),
-      env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM social_posts WHERE member_id = ? AND status = 'draft'"
-      ).bind(memberId).first(),
-      env.DB.prepare(
-        "SELECT * FROM social_products WHERE member_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 3"
+        "SELECT st.*, b.name AS brand_name FROM social_trends st" +
+        " LEFT JOIN social_brands b ON b.id = st.brand_id AND b.member_id = st.member_id" +
+        " WHERE st.member_id = ? AND st.source_type = 'manual' AND st.status = 'active'" +
+        " ORDER BY st.collected_at DESC LIMIT 3"
       ).bind(memberId).all(),
       env.DB.prepare(
-        "SELECT * FROM social_topics WHERE member_id = ? AND status != 'deleted' ORDER BY updated_at DESC LIMIT 3"
-      ).bind(memberId).all(),
-      env.DB.prepare(
-        "SELECT * FROM social_posts WHERE member_id = ? AND status != 'deleted' ORDER BY updated_at DESC LIMIT 3"
+        "SELECT ps.*, b.name AS brand_name FROM social_post_schedules ps" +
+        " LEFT JOIN social_brands b ON b.id = ps.brand_id AND b.member_id = ps.member_id" +
+        " WHERE ps.member_id = ?" +
+        " ORDER BY CASE ps.status WHEN 'planned' THEN 0 WHEN 'published' THEN 1 ELSE 2 END, ps.scheduled_date DESC" +
+        " LIMIT 3"
       ).bind(memberId).all(),
     ]);
     return json({
       ok: true,
       stats: {
         brands: Number(brands ? brands.n : 0),
-        products: Number(products ? products.n : 0),
-        topics: Number(topics ? topics.n : 0),
-        pending: Number(pending ? pending.n : 0),
-        used: Number(used ? used.n : 0),
-        drafts: Number(drafts ? drafts.n : 0),
+        cases: Number(cases ? cases.n : 0),
+        planned: Number(planned ? planned.n : 0),
+        published: Number(published ? published.n : 0),
       },
-      recent_products: (recentProducts.results || []).map(productDto),
-      recent_topics: (recentTopics.results || []).map(topicDto),
-      recent_posts: (recentPosts.results || []).map(postDto),
+      recent_cases: (recentCases.results || []).map((r) => ({
+        id: r.id, title: r.title || r.summary || "未命名案例",
+        platform: r.platform || "other", hashtags: r.hashtags || "",
+        source_url: r.source_url, collected_at: r.collected_at,
+        likes: r.likes || 0, comments: r.comments || 0, views: r.views || 0,
+        brand_name: r.brand_name || "",
+      })),
+      recent_schedules: (recentSchedules.results || []).map((r) => ({
+        id: r.id, status: r.status, platform: r.platform,
+        scheduled_date: r.scheduled_date, published_at: r.published_at || "",
+        brand_name: r.brand_name || "", post_id: r.post_id,
+      })),
     });
   }
 

@@ -61,7 +61,7 @@ const PBKDF2_ITERATIONS = 100000;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 去掉 I L O 0 1，避免抄错
 
 // 静态资源版本号：每次部署改一次，让浏览器/边缘缓存的 js、css 立即失效
-const ASSET_V = "20261208e";
+const ASSET_V = "20261208f";
 
 // 分享（微信/社交）使用的正式域名与默认缩略图，必须是可公开访问的绝对 HTTPS 地址
 const SITE_ORIGIN = "https://chunge-dtc.top";
@@ -11123,14 +11123,25 @@ async function handleRequest(request, env, ctx, url) {
       // 社媒工作台：补齐末尾斜杠
       if (
         url.pathname === "/member/app/social" ||
-        url.pathname === "/member/app/social/products" ||
         url.pathname === "/member/app/social/brands" ||
-        url.pathname === "/member/app/social/topics" ||
-        url.pathname === "/member/app/social/posts" ||
         url.pathname === "/member/app/social/schedule" ||
-        url.pathname === "/member/app/social/trends"
+        url.pathname === "/member/app/social/cases"
       ) {
         return Response.redirect(url.origin + url.pathname + "/", 308);
+      }
+
+      // 废弃路径：旧产品管理、AI 选题、平台文案、趋势情报入口 → 重定向到工作台首页
+      if (
+        url.pathname === "/member/app/social/products" ||
+        url.pathname === "/member/app/social/products/" ||
+        url.pathname === "/member/app/social/topics" ||
+        url.pathname === "/member/app/social/topics/" ||
+        url.pathname === "/member/app/social/posts" ||
+        url.pathname === "/member/app/social/posts/" ||
+        url.pathname === "/member/app/social/trends" ||
+        url.pathname === "/member/app/social/trends/"
+      ) {
+        return Response.redirect(url.origin + "/member/app/social/", 308);
       }
 
       if (url.pathname.startsWith("/member/app/")) {
