@@ -858,6 +858,17 @@
       });
       $("s-trend-ai-to-topic").addEventListener("click", toTopicFromAnalysis);
     }
+
+    ["s-trend-dialog", "s-trend-conditions-dialog"].forEach(function (id) {
+      var dialog = $(id);
+      if (!dialog) return;
+      dialog.querySelectorAll("[data-close]").forEach(function (btn) {
+        btn.addEventListener("click", function () { C.closeDialog(dialog); });
+      });
+      dialog.addEventListener("click", function (event) {
+        if (event.target === dialog) C.closeDialog(dialog);
+      });
+    });
     updateAiBar();
   }
 
