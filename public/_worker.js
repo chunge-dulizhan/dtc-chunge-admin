@@ -5592,7 +5592,7 @@ async function handleMemberApp(request, env, ctx, url, session) {
         active: "social",
         member,
         body: page.body,
-        styles: ["/assets/css/social.css"],
+        styles: ["/assets/css/social.css?v=20261208d"],
         scripts: socialPageScripts(path),
       }),
       { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...BASE_HEADERS } }

@@ -3,3 +3,9 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()
+
+/assets/js/social/*
+  Cache-Control: no-cache
+
+/assets/css/social.css
+  Cache-Control: no-cache

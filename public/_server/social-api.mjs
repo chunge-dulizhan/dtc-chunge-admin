@@ -1530,6 +1530,9 @@ async function extractBrandFromSite(rawUrl) {
 /* 页面骨架                                                            */
 /* ------------------------------------------------------------------ */
 
+// 社媒工作台静态资源版本号：修改前端 JS/CSS 后递增，强制浏览器拉取新文件
+const SOCIAL_ASSET_VERSION = "20261208d";
+
 const PAGE_META = {
   "/member/app/social/": {
     title: "社媒工作台",
@@ -1583,7 +1586,8 @@ export function socialPageScripts(pathname) {
     scripts.push("/assets/js/social/brief.js");
   }
   scripts.push(`/assets/js/social/${meta.file}.js`);
-  return scripts;
+  // 静态资源带版本号，避免浏览器 4 小时缓存导致修复无法及时生效
+  return scripts.map((src) => `${src}?v=${SOCIAL_ASSET_VERSION}`);
 }
 
 function sTabs(active) {
