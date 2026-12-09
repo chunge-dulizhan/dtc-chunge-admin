@@ -366,6 +366,7 @@
 .s-dialog {
   width: min(720px, calc(100vw - 32px));
   max-height: min(88vh, 900px);
+  max-height: min(88dvh, 900px);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -537,10 +538,22 @@ dialog[open] > .s-toast-wrap {
     width: 100vw;
     max-width: 100vw;
     height: 100vh;
+    height: 100dvh;
     max-height: 100vh;
+    max-height: 100dvh;
     margin: 0;
     border-radius: 0;
     border: 0;
+  }
+  /* iOS 地址栏/底部工具栏会压缩可视高度：用动态视口单位，
+     头部与底部操作栏固定，中间内容区滚动，避免保存按钮被遮挡 */
+  .s-dialog[open] { display: flex; flex-direction: column; }
+  .s-dialog-form { flex: 1; min-height: 0; max-height: none; }
+  .s-dialog-head { flex-shrink: 0; }
+  .s-dialog-scroll { flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+  .s-dialog-foot {
+    flex-shrink: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
   .s-dialog-scroll { padding: 16px; }
   .s-dialog-head { padding: 16px; }

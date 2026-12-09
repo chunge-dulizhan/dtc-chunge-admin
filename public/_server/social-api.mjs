@@ -2398,6 +2398,11 @@ function scheduleBody() {
     <span><i class="s-dot is-ig"></i>Instagram</span>
     <span><i class="s-dot is-fb"></i>Facebook</span>
     <span><i class="s-dot is-tt"></i>TikTok</span>
+    <span><i class="s-dot is-yt"></i>YouTube</span>
+    <span><i class="s-dot is-pin"></i>Pinterest</span>
+    <span><i class="s-dot is-x"></i>X / Twitter</span>
+    <span><i class="s-dot is-th"></i>Threads</span>
+    <span><i class="s-dot is-rd"></i>Reddit</span>
   </div>
   <div class="s-cal-scroll">
     <div class="s-week" id="s-week-view"></div>
